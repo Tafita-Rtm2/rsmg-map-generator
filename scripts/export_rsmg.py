@@ -395,6 +395,15 @@ def main():
     pv.save(f"{base}/{name}/preview.png")
     open(f"{base}/{name}.map.txt", "w").write(f"[map]\nbaseDir={name}\nmodelsDir={name}\ntextures=textures\npreview=preview.png\n")
 
+    # Index du decor livre AVEC la carte (dossier scenery_idx) : le telephone ne lit plus tous les trees.txt au premier lancement
+    # (long chargement du decor, memoire Java saturee). Sans effet bloquant : si la fabrication echoue, le jeu construit l'index lui-meme.
+    try:
+        import sys as _sys
+        _bake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "bake_scenery_index.py")
+        subprocess.run([_sys.executable, _bake, f"{base}/{name}"], check=True)
+    except Exception as _e:
+        print("index du decor non fabrique (le jeu le construira lui-meme) :", _e, flush=True)
+
     # archive UNIQUE : les fichiers de la carte sont directement a la racine du zip
     # (<nom>.map.txt + dossier <nom>/), sans dossier RSMG/maps/ ni zip imbrique.
     os.makedirs(DIST, exist_ok=True)
