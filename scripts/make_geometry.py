@@ -18,10 +18,10 @@ from common import transformers, load_json, save_json
 
 STEP = 5.0          # m entre deux stations le long de la route
 TILE_ST = 400       # stations par troncon (2 km)
-ROAD_HALF = 3.5     # demi-largeur de chaussee
-SHOULDER = 5.5      # fin de l'accotement
+ROAD_HALF = 4.2     # demi-largeur de chaussee (8,4 m : RN1/RN2/RN7 reelles, deux voies + marge)
+SHOULDER = 5.1      # fin de l'accotement (bord etroit, ~0,9 m)
 W_MAX = 300.0       # demi-largeur du relief genere
-OFFS_POS = [3.5, 3.8, 5.5, 6.8, 8.0, 9.4, 11, 15, 20, 27, 36, 48, 62, 80, 102, 130, 165, 210, 260, 300]
+OFFS_POS = [ROAD_HALF, ROAD_HALF + 0.3, SHOULDER, 6.4, 7.8, 9.3, 11, 15, 20, 27, 36, 48, 62, 80, 102, 130, 165, 210, 260, 300]
 TEXM = {"grass": 8, "laterite": 6, "rock": 8, "forest": 7, "paddy": 6, "mud": 5, "water": 10, "shoulder": 3, "falaise": 9}
 KIND = {"road_main": "GND", "road_minor": "GND", "track": "GND"}
 for _m in TEXM:
@@ -35,9 +35,9 @@ def edge_profile(a):
     """Profil du bord de route (m, negatif = plus bas que la chaussee) en fonction de la distance a l'axe :
     petite levre de bitume (6 cm) a 3,5 m, accotement incline jusqu'a 5,5 m (-12 cm), puis retour progressif au terrain."""
     a = np.asarray(a, float)
-    lip = -0.06 * np.clip((a - 3.5) / 0.3, 0, 1)
-    slope_ = -0.06 * np.clip((a - 3.8) / 1.7, 0, 1)
-    return (lip + slope_) * np.exp(-np.maximum(a - 5.5, 0) / 3.0)
+    lip = -0.06 * np.clip((a - ROAD_HALF) / 0.3, 0, 1)
+    slope_ = -0.06 * np.clip((a - ROAD_HALF - 0.3) / (SHOULDER - ROAD_HALF - 0.3), 0, 1)
+    return (lip + slope_) * np.exp(-np.maximum(a - SHOULDER, 0) / 2.2)
 
 
 def ditch_profile(a, depth=0.28):
@@ -360,7 +360,7 @@ def main():
     # largeur d'accotement irreguliere (sable/gravier qui deborde dans l'herbe, differente de chaque cote)
     side_ = (jj >= jskip).astype(float)
     ss_ = S[ii]
-    vw = SHOULDER + 2.4 * np.clip(0.5 + 0.55 * np.sin(ss_ * 0.061 + 1.7 + 2.3 * side_) * np.sin(ss_ * 0.017 + side_) + 0.3 * np.sin(ss_ * 0.23 + 4 * side_), 0, 1)
+    vw = SHOULDER + 0.9 * np.clip(0.5 + 0.55 * np.sin(ss_ * 0.061 + 1.7 + 2.3 * side_) * np.sin(ss_ * 0.017 + side_) + 0.3 * np.sin(ss_ * 0.23 + 4 * side_), 0, 1)
     cls = np.where((offc <= vw) & (cls != WA) & (cls != CL), SH, cls)
 
     for code, name in CLS.items():
@@ -385,11 +385,113 @@ def main():
     q00, q10, q11, q01 = ri * 3 + rj, (ri + 1) * 3 + rj, (ri + 1) * 3 + rj + 1, ri * 3 + rj + 1
     RF = np.concatenate([np.stack([q00.ravel(), q10.ravel(), q11.ravel()], 1),
                          np.stack([q00.ravel(), q11.ravel(), q01.ravel()], 1)], 0)
+    br_seg_ = np.zeros(n, bool)
+    for i0_, i1_ in bridges:
+        br_seg_[max(i0_ - 3, 0):i1_ + 4] = True
+    ph_rng = np.random.default_rng(a.seed + 91)
+    ph_noise = 0.5 + 0.5 * np.sin(S * 0.0071 + 1.3) * np.sin(S * 0.0023 + 0.4)      # zones de route degradee (nids-de-poule en grappes)
+    ph_p = 0.03 + 0.20 * np.clip(ph_noise - 0.45, 0, 1) / 0.55
+    pot = {}
+    for i_ in range(2, n - 3):
+        if br_seg_[i_] or ph_rng.random() > ph_p[i_]:
+            continue
+        pot[i_] = [(ph_rng.uniform(-ROAD_HALF + 1.2, ROAD_HALF - 1.2), ph_rng.uniform(1.3, STEP - 1.3), ph_rng.uniform(0.3, 0.85),
+                    ph_rng.uniform(0.25, 0.65), ph_rng.uniform(0, 3.14), ph_rng.uniform(0.04, 0.14))
+                   for _ in range(int(ph_rng.choice([1, 2, 3], p=[0.55, 0.3, 0.15])))]
+    sidx_ = np.arange(n)
+    ri_all_ = np.concatenate([ri.ravel(), ri.ravel()])
+    RF = RF[~np.isin(ri_all_, list(pot.keys()))]            # ces troncons de chaussee sont refaits en maillage fin (cuvettes reelles)
     A("road_main").add(RV, RUV, RF)
+
+    def road_at(sf_, u_):
+        """Point de la chaussee a l'abscisse fractionnaire sf_ (stations) et au decalage lateral u_ : meme surface que le maillage grossier."""
+        x_ = np.interp(sf_, sidx_, P[:, 0]) + np.interp(sf_, sidx_, N[:, 0]) * u_
+        y_ = np.interp(sf_, sidx_, P[:, 1]) + np.interp(sf_, sidx_, N[:, 1]) * u_
+        z_ = np.interp(sf_, sidx_, ROADH) + 0.06 * (1.0 - np.abs(u_) / ROAD_HALF)
+        return x_, y_, z_
+
+    def fan(mat_, cen_, ring_, scale_=5.0):
+        Vf_ = np.vstack([cen_[None, :], ring_])
+        kf_ = np.arange(len(ring_))
+        Ff_ = np.stack([np.zeros(len(ring_), int), kf_ + 1, (kf_ + 1) % len(ring_) + 1], 1)
+        A(mat_).add(Vf_, Vf_[:, :2] / scale_, Ff_)
+
+    NU_, NT_ = 24, 10
+    uu_ = np.linspace(-ROAD_HALF, ROAD_HALF, NU_ + 1)
+    n_pot = 0
+    for i_, lst_ in pot.items():
+        tt_ = np.linspace(0, STEP, NT_ + 1)
+        U2_, T2_ = np.meshgrid(uu_, tt_)                    # lignes = along, colonnes = across
+        sf_ = i_ + T2_ / STEP
+        gx_, gy_, gz_ = road_at(sf_, U2_)
+        for (u0_, t0_, pa_, pb_, rot_, dep_) in lst_:
+            du_, dt_ = U2_ - u0_, T2_ - t0_
+            xr_ = du_ * math.cos(rot_) + dt_ * math.sin(rot_)
+            yr_ = -du_ * math.sin(rot_) + dt_ * math.cos(rot_)
+            r2_ = (xr_ / pa_) ** 2 + (yr_ / pb_) ** 2
+            g_ = np.clip((1.0 - r2_) * 2.2, 0, 1)
+            gz_ = gz_ - dep_ * g_ * g_ * (3 - 2 * g_)
+        Vp_ = np.stack([gx_, gy_, gz_], -1).reshape(-1, 3)
+        UVp_ = np.stack([(U2_ + ROAD_HALF) / (2 * ROAD_HALF), (S[i_] + T2_) / 28.0], -1).reshape(-1, 2)
+        a0_, b0_ = np.meshgrid(np.arange(NT_), np.arange(NU_), indexing="ij")
+        q00_, q10_ = a0_ * (NU_ + 1) + b0_, (a0_ + 1) * (NU_ + 1) + b0_
+        q11_, q01_ = q10_ + 1, q00_ + 1
+        Fp_ = np.concatenate([np.stack([q00_.ravel(), q10_.ravel(), q11_.ravel()], 1), np.stack([q00_.ravel(), q11_.ravel(), q01_.ravel()], 1)], 0)
+        A("road_main").add(Vp_, UVp_, Fp_)
+        for (u0_, t0_, pa_, pb_, rot_, dep_) in lst_:        # fond du trou : terre humide sombre (visible seulement dans la cuvette)
+            th_ = np.linspace(0, 2 * np.pi, 13)[:-1]
+            lx_, ly_ = 0.62 * pa_ * np.cos(th_), 0.62 * pb_ * np.sin(th_)
+            uu2_ = u0_ + lx_ * math.cos(rot_) - ly_ * math.sin(rot_)
+            tt2_ = t0_ + lx_ * math.sin(rot_) + ly_ * math.cos(rot_)
+            rx_, ry_, rz_ = road_at(i_ + tt2_ / STEP, uu2_)
+            cx_, cy_, cz_ = road_at(np.array([i_ + t0_ / STEP]), np.array([u0_]))
+            fan("mud", np.array([cx_[0], cy_[0], cz_[0] - dep_ + 0.012]), np.stack([rx_, ry_, rz_ - dep_ + 0.012], 1)[::-1])   # ordre inverse : face visible vers le haut
+            n_pot += 1
+    # terre / gravats / sable sur la chaussee (taches irregulieres) + bandes de terre qui coupent la route, avec cailloux
+    KIND.setdefault("boulder", "SOLID")
+    ph2_ = 0.5 + 0.5 * np.sin(S * 0.0043 + 4.0) * np.sin(S * 0.0131 + 0.7)
+    pd_ = 0.012 + 0.10 * np.clip(ph2_ - 0.4, 0, 1) / 0.6
+    n_dirt = n_cut = 0
+    for i_ in range(2, n - 3):
+        if br_seg_[i_] or i_ in pot:
+            continue
+        r_ = ph_rng.random()
+        if r_ < 0.0035:                                      # bande de terre en travers (coulee de boue / eboulis)
+            kind_ = "cut"
+        elif r_ < pd_[i_]:
+            kind_ = "blob"
+        else:
+            continue
+        t0_ = ph_rng.uniform(0.5, STEP - 0.5)
+        m_ = 16
+        th_ = np.linspace(0, 2 * np.pi, m_ + 1)[:-1]
+        nz_ = 1.0 + 0.30 * np.sin(th_ * 3 + ph_rng.uniform(0, 6)) + 0.18 * np.sin(th_ * 5 + ph_rng.uniform(0, 6))
+        if kind_ == "cut":
+            u0_, ax_, ay_ = 0.0, ph_rng.uniform(0.7, 1.7), ROAD_HALF * 1.02
+        else:
+            edge_ = ph_rng.random() < 0.6
+            u0_ = ph_rng.choice([-1, 1]) * ph_rng.uniform(ROAD_HALF * 0.45, ROAD_HALF - 0.4) if edge_ else ph_rng.uniform(-ROAD_HALF + 1, ROAD_HALF - 1)
+            ax_, ay_ = ph_rng.uniform(0.8, 3.0), ph_rng.uniform(0.6, 2.0)
+        uu2_ = np.clip(u0_ + ay_ * nz_ * np.sin(th_), -ROAD_HALF - 0.2, ROAD_HALF + 0.2)
+        tt2_ = i_ + (t0_ + ax_ * nz_ * np.cos(th_)) / STEP
+        rx_, ry_, rz_ = road_at(tt2_, np.clip(uu2_, -ROAD_HALF, ROAD_HALF))
+        cx_, cy_, cz_ = road_at(np.array([i_ + t0_ / STEP]), np.array([float(np.clip(u0_, -ROAD_HALF, ROAD_HALF))]))
+        fan("laterite", np.array([cx_[0], cy_[0], cz_[0] + 0.02]), np.stack([rx_, ry_, rz_ + 0.016], 1))
+        if kind_ == "cut":
+            n_cut += 1
+            for _ in range(int(ph_rng.integers(2, 6))):
+                uq_ = float(ph_rng.uniform(-ROAD_HALF + 0.6, ROAD_HALF - 0.6))
+                tq_ = i_ + float(t0_ + ph_rng.normal(0, 0.6)) / STEP
+                qx_, qy_, qz_ = road_at(np.array([tq_]), np.array([uq_]))
+                A("boulder").add(*ex3d.rock_mesh(float(qx_[0]), float(qy_[0]), float(qz_[0]) - 0.03, float(ph_rng.uniform(0.12, 0.38)), ph_rng, 7, 3))
+        else:
+            n_dirt += 1
+    print(f"nids-de-poule : {n_pot}, taches de terre : {n_dirt}, bandes de terre : {n_cut}", flush=True)
 
     # ------------------------------------------------------------------ routes secondaires et pistes (OSM)
     WID = {"primary": 7, "secondary": 6, "tertiary": 5.5, "unclassified": 4.5, "residential": 4.5,
-           "service": 3.5, "track": 3.5, "path": 1.6, "trunk": 7, "living_street": 4}
+           "service": 3.5, "track": 3.5, "path": 1.6, "trunk": 7, "living_street": 4,
+           "footway": 1.8, "pedestrian": 3.0, "cycleway": 1.6, "steps": 1.6, "pedestrian_way": 2.5}
     UNPAVED = {"unpaved", "dirt", "ground", "gravel", "sand", "earth", "mud", "grass", "compacted", "fine_gravel"}
     minor_lines = []
     for w in minor:
@@ -406,7 +508,14 @@ def main():
             continue
         ok = shapely.contains_xy(corridor, samp[:, 0], samp[:, 1]) & (dmain > ROAD_HALF + 0.7)
         mat = "track" if (hw in ("track", "path") or t.get("surface", "") in UNPAVED) else "road_minor"
+        if hw in ("footway", "pedestrian", "cycleway", "steps") and t.get("surface", "") not in UNPAVED:
+            mat = "trottoir"
         wd = WID[hw]
+        try:
+            wd = float(str(t.get("width", "")).split()[0].replace(",", ".")) if t.get("width") else wd
+        except ValueError:
+            pass
+        wd = float(np.clip(wd, 1.2, 14.0))
         run = []
         for pt, good in list(zip(samp, ok)) + [(None, False)]:
             if good:
@@ -786,7 +895,7 @@ def main():
         for sd_ in (-1, 1):
             Vs_ = np.zeros((m_ * 3, 3))
             UVs_ = np.zeros((m_ * 3, 2))
-            for c_, (o_, dz_) in enumerate(((3.5, 0.0), (3.5, 0.15), (5.2, 0.15))):
+            for c_, (o_, dz_) in enumerate(((ROAD_HALF, 0.0), (ROAD_HALF, 0.15), (ROAD_HALF + 1.7, 0.15))):
                 Vs_[c_::3, 0] = P[idx_, 0] + N[idx_, 0] * sd_ * o_
                 Vs_[c_::3, 1] = P[idx_, 1] + N[idx_, 1] * sd_ * o_
                 Vs_[c_::3, 2] = ROADH[idx_] + dz_
@@ -1053,21 +1162,41 @@ def main():
     atl_pages = borne_at.save(f"{W}/tex") + sign_at.save(f"{W}/tex") + ens_at.save(f"{W}/tex") + pub_at.save(f"{W}/tex")
     U_build = union(occupied + new_polys + [Point(a_, b_).buffer(c_ + 0.5) for a_, b_, c_ in extra_fp])
 
-    # ponts : dalle de beton + garde-corps ; eau des rivieres
+    # ponts : chaque pont a sa propre largeur de tablier, son epaisseur et son type de garde-corps (beton, metal, pierre, bornes)
     for i0_, i1_ in bridges:
+        brng_ = np.random.default_rng(a.seed + 7000 + int(i0_))
+        BR_T = float(brng_.uniform(0.5, 1.05))
+        style_ = int(brng_.integers(0, 4))
+        hwb_ = ROAD_HALF + float(brng_.uniform(0.35, 0.8))
         for i_ in range(i0_, i1_):
             mp_ = (P[i_] + P[i_ + 1]) / 2
             ang_ = math.atan2(P[i_ + 1, 1] - P[i_, 1], P[i_ + 1, 0] - P[i_, 0])
             hm_ = float(min(ROADH[i_], ROADH[i_ + 1]))
-            A("beton").add(*ex3d.box(mp_[0], mp_[1], hm_ - 0.85, ang_, 2.6, 4.1, 0.8, 3.0, bottom=True))
+            dv_ = np.array([math.cos(ang_), math.sin(ang_)])
+            A("beton").add(*ex3d.box(mp_[0], mp_[1], hm_ - 0.05 - BR_T, ang_, 2.6, hwb_, BR_T, 3.0, bottom=True))
             for sd_ in (-1, 1):
-                c_ = mp_ + N[i_] * sd_ * 3.65
-                A("beton").add(*ex3d.box(c_[0], c_[1], hm_, ang_, 2.6, 0.2, 0.95, 2.0))
-                A("beton").add(*ex3d.box(c_[0], c_[1], hm_ + 0.95, ang_, 2.6, 0.3, 0.12, 2.0))             # lisse haute
-                dv_ = np.array([math.cos(ang_), math.sin(ang_)])
-                for fr_ in (-0.5, 0.0):
-                    pc_ = c_ + dv_ * fr_ * STEP
-                    A("beton").add(*ex3d.box(pc_[0], pc_[1], hm_, ang_, 0.2, 0.3, 1.3, 1.0))              # poteaux
+                c_ = mp_ + N[i_] * sd_ * (hwb_ - 0.2)
+                if style_ == 0:                                       # parapet beton + lisse haute + poteaux
+                    A("beton").add(*ex3d.box(c_[0], c_[1], hm_, ang_, 2.6, 0.2, 0.95, 2.0))
+                    A("beton").add(*ex3d.box(c_[0], c_[1], hm_ + 0.95, ang_, 2.6, 0.3, 0.12, 2.0))
+                    for fr_ in (-0.5, 0.0):
+                        pc_ = c_ + dv_ * fr_ * STEP
+                        A("beton").add(*ex3d.box(pc_[0], pc_[1], hm_, ang_, 0.2, 0.3, 1.3, 1.0))
+                elif style_ == 1:                                     # garde-corps metallique sur bordure basse
+                    A("beton").add(*ex3d.box(c_[0], c_[1], hm_, ang_, 2.6, 0.25, 0.2, 2.0))
+                    for zz_ in (0.5, 1.0):
+                        A("pole").add(*ex3d.box(c_[0], c_[1], hm_ + zz_, ang_, 2.6, 0.04, 0.06, 1.0))
+                    for fr_ in (-0.5, -0.1, 0.3):
+                        pc_ = c_ + dv_ * fr_ * STEP
+                        A("pole").add(*ex3d.box(pc_[0], pc_[1], hm_ + 0.2, ang_, 0.05, 0.05, 0.9, 1.0))
+                elif style_ == 2:                                     # vieux pont : parapet epais en pierre / brique
+                    A("brique").add(*ex3d.box(c_[0], c_[1], hm_, ang_, 2.6, 0.32, 0.85, 1.5))
+                    A("beton").add(*ex3d.box(c_[0], c_[1], hm_ + 0.85, ang_, 2.6, 0.4, 0.1, 2.0))
+                else:                                                 # simple bordure + bornes en beton
+                    A("beton").add(*ex3d.box(c_[0], c_[1], hm_, ang_, 2.6, 0.22, 0.3, 2.0))
+                    for fr_ in (-0.4, 0.1):
+                        pc_ = c_ + dv_ * fr_ * STEP
+                        A("beton").add(*ex3d.box(pc_[0], pc_[1], hm_ + 0.3, ang_, 0.2, 0.2, 0.55, 1.0))
     n_riv = 0
     for ln_, hw_, dp_, wt_ in rivers:
         smp_ = np.array([ln_.interpolate(s_).coords[0] for s_ in np.arange(0, ln_.length, 4.0)] + [ln_.coords[-1]])
@@ -1084,7 +1213,8 @@ def main():
                 tg_ = np.gradient(r_, axis=0)
                 tg_ /= np.maximum(np.hypot(tg_[:, 0], tg_[:, 1]), 1e-9)[:, None]
                 nn_ = np.column_stack([-tg_[:, 1], tg_[:, 0]])
-                L_ = r_[:, None, :] + nn_[:, None, :] * np.array([-hw_ - 0.5, hw_ + 0.5])[None, :, None]
+                wv_ = (hw_ + 0.5) * (1.0 + 0.28 * np.sin(np.arange(len(r_)) * 0.45 + float(ln_.coords[0][0]) * 0.13))
+                L_ = r_[:, None, :] + nn_[:, None, :] * np.stack([-wv_, wv_], 1)[:, :, None]
                 Vv_ = np.stack([L_[..., 0], L_[..., 1], np.repeat(lev_[:, None], 2, axis=1)], -1).reshape(-1, 3)
                 sd2_ = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(r_, axis=0).T))])
                 UVv_ = np.stack([np.tile([0.0, 1.0], (len(r_), 1)), np.repeat((sd2_ / 8.0)[:, None], 2, axis=1)], -1).reshape(-1, 2)
@@ -1155,6 +1285,55 @@ def main():
         nsp_ = max(1, int(round(L_ / 16.0)))
         A("beton").add(*ex3d.bridge_arches(P[i0_], P[i1_], float(ROADH[i0_]) - 0.85, float(ROADH[i1_]) - 0.85, nsp_,
                                            float(np.clip(0.22 * L_ / nsp_, 1.0, 3.5)), lambda x_, y_: float(terrain_h(x_, y_))))
+    # ---- objets OSM supplementaires : murs, cloetures, glissieres, rochers, bornes, tours, reservoirs, monuments
+    BAR = {"wall": (1.7, "wall_white", 0.12), "retaining_wall": (1.3, "beton", 0.2), "city_wall": (2.5, "wall_brick", 0.3),
+           "fence": (1.25, "pole", 0.03), "guard_rail": (0.75, "pole", 0.06), "handrail": (1.0, "pole", 0.04),
+           "gate": (1.2, "pole", 0.04), "kerb": (0.12, "beton", 0.1), "hedge": (1.2, "forest_hedge", 0.4)}
+    KIND.setdefault("forest_hedge", "SOLID")
+    n_bar = n_orock = n_man = 0
+    for w in osm["ways"]:
+        bt_ = w["tags"].get("barrier")
+        if bt_ not in BAR or len(w["pts"]) < 2 or n_bar > 8000:
+            continue
+        hb_, mb_, tb_ = BAR[bt_]
+        ln_ = LineString(w["pts"])
+        if ln_.length < 1.0:
+            continue
+        smp_ = [ln_.interpolate(d_).coords[0] for d_ in np.arange(0, ln_.length, 2.4)] + [ln_.coords[-1]]
+        for q0_, q1_ in zip(smp_[:-1], smp_[1:]):
+            dx_, dy_ = q1_[0] - q0_[0], q1_[1] - q0_[1]
+            ll_ = math.hypot(dx_, dy_)
+            if ll_ < 0.3:
+                continue
+            mx_, my_ = (q0_[0] + q1_[0]) / 2, (q0_[1] + q1_[1]) / 2
+            if not shapely.contains_xy(corridor, mx_, my_) or tree.query([mx_, my_])[0] < ROAD_HALF + 0.6 or bool(inside(U_water, mx_, my_)):
+                continue
+            zb_ = float(terrain_h(mx_, my_))
+            A(mb_).add(*ex3d.box(mx_, my_, zb_ - 0.05, math.atan2(dy_, dx_), ll_ / 2 + 0.05, tb_, hb_, 2.0))
+            n_bar += 1
+    for nd in osm["nodes"]:
+        t_ = nd["tags"]
+        x_, y_ = nd["pt"]
+        if not shapely.contains_xy(corridor, x_, y_) or tree.query([x_, y_])[0] < ROAD_HALF + 0.8:
+            continue
+        z_ = float(terrain_h(x_, y_))
+        if t_.get("natural") in ("rock", "stone"):
+            A("boulder").add(*ex3d.rock_mesh(x_, y_, z_ - 0.1, float(np.clip(rng.lognormal(0.0, 0.4), 0.5, 2.2)), rng))
+            n_orock += 1
+        elif t_.get("barrier") in ("bollard", "block", "lift_gate", "stile", "post"):
+            A("beton").add(*ex3d.cylinder(x_, y_, z_, 0.9, 0.1, 0.1, 8))
+            n_man += 1
+        elif t_.get("highway") == "milestone" or t_.get("historic") in ("memorial", "monument", "wayside_cross", "wayside_shrine", "boundary_stone"):
+            A("beton").add(*ex3d.box(x_, y_, z_, float(rng.uniform(0, 3.14)), 0.3, 0.25, 1.2, 1.0))
+            n_man += 1
+        elif t_.get("man_made") in ("tower", "mast", "chimney", "water_tower", "storage_tank", "silo", "water_tank", "flagpole", "street_cabinet", "pumping_station", "water_well"):
+            mm_ = t_["man_made"]
+            h_, r_ = {"tower": (18, 0.8), "mast": (25, 0.25), "chimney": (25, 1.0), "water_tower": (14, 2.6), "storage_tank": (6, 3.5),
+                      "silo": (14, 3.0), "water_tank": (4, 1.5), "flagpole": (9, 0.08), "street_cabinet": (1.5, 0.5),
+                      "pumping_station": (3, 1.6), "water_well": (0.9, 0.6)}[mm_]
+            A("pole" if mm_ in ("mast", "flagpole") else "beton").add(*ex3d.cylinder(x_, y_, z_, h_, r_, r_ * (0.7 if mm_ in ("tower", "chimney") else 1.0), 12))
+            n_man += 1
+    print(f"OSM en plus : barrieres {n_bar}, rochers {n_orock}, structures {n_man}", flush=True)
     print(f"rochers : {n_rock}, plaques d'egout : {n_plq}, marches : {n_mar}, ponts a arches : {len(bridges)}", flush=True)
 
     # ------------------------------------------------------------------ vegetation
@@ -1176,7 +1355,9 @@ def main():
         if len(x) == 0:
             return
         keepm = shapely.contains_xy(corridor, x, y) & ~inside(U_build, x, y) & ~inside(U_water, x, y)
-        keepm &= tree.query(np.column_stack([x, y]))[0] > minoff
+        dq_, iq_ = tree.query(np.column_stack([x, y]))
+        keepm &= dq_ > minoff
+        keepm &= ~((np.asarray(sp) == 5) & town[iq_] & (dq_ < ROAD_HALF + 4.5))      # pas d'herbe sur / contre les trottoirs en beton
         if CARVE["fn"] is not None:
             keepm &= CARVE["fn"](x, y) < 0.05
         if U_minor is not None:

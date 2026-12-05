@@ -10,10 +10,20 @@ LAT0, LON0 = -18.9378, 47.4999
 KX, KY = 111320.0 * math.cos(math.radians(LAT0)), 110540.0
 CELL = 800.0
 KEEP = ("building", "building:levels", "landuse", "natural", "crop", "waterway", "highway", "surface", "ref", "name",
-        "power", "amenity", "shop", "place", "bridge", "bus", "tracktype", "leisure")
-WAY_KEYS = ("building", "landuse", "natural", "waterway", "highway", "power", "amenity", "leisure")
-AMEN = {"fuel", "marketplace", "bus_station", "atm", "bank", "money_transfer"}
-HIGH_NODE = {"bus_stop", "street_lamp", "crossing"}
+        "power", "amenity", "shop", "place", "bridge", "bus", "tracktype", "leisure",
+        "barrier", "man_made", "historic", "tourism", "hazard", "traffic_calming", "lanes", "width", "sidewalk", "lit",
+        "layer", "smoothness", "tunnel", "kerb", "height", "roof:shape", "roof:material", "building:material", "material",
+        "bridge:structure", "maxspeed", "embankment", "cutting", "lane_markings", "marking", "railway", "wall", "fence_type",
+        "surface:note", "bridge:name", "ele", "tower:type", "emergency", "office", "craft", "public_transport", "kind")
+WAY_KEYS = ("building", "landuse", "natural", "waterway", "highway", "power", "amenity", "leisure",
+            "barrier", "man_made", "historic", "tourism", "railway", "shop", "office", "craft")
+AMEN = {"fuel", "marketplace", "bus_station", "atm", "bank", "money_transfer", "school", "college", "university", "kindergarten",
+        "hospital", "clinic", "doctors", "pharmacy", "place_of_worship", "restaurant", "cafe", "bar", "fast_food", "parking",
+        "police", "townhall", "toilets", "drinking_water", "waste_basket", "bench", "shelter", "taxi", "post_office",
+        "community_centre", "marketplace", "water_point", "bicycle_parking", "fountain", "grave_yard"}
+HIGH_NODE = {"bus_stop", "street_lamp", "crossing", "give_way", "stop", "traffic_signals", "speed_camera", "milestone",
+             "turning_circle", "mini_roundabout", "motorway_junction", "platform", "rest_area"}
+NAT_NODE = {"tree", "rock", "stone", "peak", "spring", "cave_entrance", "tree_stump", "sinkhole", "shrub", "scrub", "wetland"}
 
 
 class RoadHandler(osmium.SimpleHandler):
@@ -121,7 +131,9 @@ class FeatureHandler(osmium.SimpleHandler):
         take = False
         if "place" in t:
             take = True
-        elif t.get("natural") == "tree":
+        elif t.get("natural") in NAT_NODE:
+            take = True
+        elif any(k in t for k in ("barrier", "man_made", "historic", "tourism", "hazard", "traffic_calming", "emergency", "office", "craft", "railway")):
             take = True
         elif t.get("power") in ("pole", "tower"):
             take = True
