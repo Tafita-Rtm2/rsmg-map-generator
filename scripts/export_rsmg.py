@@ -369,16 +369,13 @@ def main():
             x, z, _ = game_pos(i)
             f.write(f"{nm.replace(',', ' ')}, {x:.2f}, {z:.2f}, {heading(i):.1f}, D, depart\n")
 
-    # PARTIES de 20 km (noms OpenStreetMap) : le jeu ne charge que la partie choisie + 2 troncons de chaque cote (voir parts.py)
+    # Verification : relit les fichiers .3ds comme le jeu et compte les triangles de ROUTE par troncon.
+    # Une carte sans route detectee gele le jeu : on l'ecrit dans road_check.txt (dans le zip) et dans le journal.
     try:
-        import parts as _parts
-        _res = _parts.make_parts(R, man, osm, game_pos, heading, int(os.environ.get("PART_TILES", "10")))
-        if _res:
-            open(f"{base}/{name}/parts.txt", "w", encoding="utf-8").write("\n".join(_res[0]) + "\n")
-            open(f"{base}/{name}/spawnpoints.txt", "w", encoding="utf-8").write("\n".join(_res[1]) + "\n")
-            print(f"{len(_res[0]) - 1} parties ecrites dans parts.txt", flush=True)
+        import check_roads as _cr
+        _cr.report(f"{tiles_dir}", f"{base}/{name}/road_check.txt")
     except Exception as _e:
-        print("decoupage en parties impossible (carte entiere) :", _e, flush=True)
+        print("verification des routes impossible :", _e, flush=True)
 
     # textures (PNG, tailles raisonnables pour un telephone)
     for mat, key in sorted(used_mats):
