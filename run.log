@@ -1,0 +1,380 @@
+Installing collected packages: urllib3, pyparsing, pillow, numpy, networkx, idna, click, charset_normalizer, certifi, attrs, shapely, scipy, requests, pyproj, mapbox-earcut, cligj, click-plugins, affine, rasterio, osmium
+
+Successfully installed affine-3.0.1 attrs-26.1.0 certifi-2026.11.20 charset_normalizer-3.5.3 click-8.5.1 click-plugins-1.1.1.2 cligj-0.7.2 idna-3.21 mapbox-earcut-2.1.0 networkx-3.6.1 numpy-2.4.6 osmium-4.3.2 pillow-13.0.0 pyparsing-3.3.3 pyproj-3.7.2 rasterio-1.4.4 requests-2.34.2 scipy-1.17.1 shapely-2.2.0 urllib3-2.8.0
+telechargement PBF : https://download.geofabrik.de/africa/madagascar-latest.osm.pbf
+Extrait OSM Madagascar : 393 Mo
+RN1: 188 troncons OSM, 4369 noeuds
+35 jonction(s) ajoutee(s) entre troncons separes de moins de 60 m
+depart (-3405.119258746477, 215.39243870031484) (a 1587 m du point demande) -> arrivee (-152741.64085629824, 17678.03876634978) : 218.4 km de route continue
+Troncon retenu : 218.4 km (route complete : 218.4 km)
+OSM : 18944 lignes, 620 points autour de la route
+Relief : Copernicus DEM 30 m (1148, 5163)
+[texlib] grass
+[texlib] shoulder
+[texlib] laterite
+[texlib] falaise
+[texlib] forest
+[texlib] paddy
+[texlib] mud
+[texlib] rock
+[texlib] water
+[texlib] water_surface
+[texlib] road_main
+[texlib] termine
+[texture] Jovena <- assets/jovena.jpg
+[texture] sac de charbon <- assets/sac_charbon.jpg
+[texture] cash point <- assets/cashpoint.jpg
+textures pretes : 51 fichiers
+digues : 8425 m de route en rizieres / zones d'eau
+cours d'eau : 67, ponts : 21
+lacets / branches voisines : 4580 m de route, 2904 quadrilateres de relief retires
+nids-de-poule : 5182, taches de terre : 1435, bandes de terre : 150
+maisons OSM : 10590
+stations-service : 10, abribus : 16
+maisons ajoutees (villages) : 3641
+lignes electriques OSM : 1, poteaux ajoutes dans les villages : 1009
+lampadaires : 606, passages pietons : 4
+bornes : 217, panneaux : 137, plaques d'entree / pub : 33
+etals : 350, cash points : 39, piles de sacs : 34
+surfaces d'eau : 91
+OSM en plus : barrieres 7392, rochers 0, structures 4
+rochers : 3029, plaques d'egout : 558, marches : 278, ponts a arches : 21
+arbres : 8111364
+termine : 110 troncons
+troncon 0: collision au sol dans 60 m de la route (12900 triangles lointains sans collision)
+troncon 0: 1 fichier(s) 3DS, 62695 vegetaux
+troncon 1: collision au sol dans 60 m de la route (13067 triangles lointains sans collision)
+troncon 1: 1 fichier(s) 3DS, 64204 vegetaux
+troncon 2: collision au sol dans 60 m de la route (12583 triangles lointains sans collision)
+troncon 2: 1 fichier(s) 3DS, 73579 vegetaux
+troncon 3: collision au sol dans 60 m de la route (11633 triangles lointains sans collision)
+troncon 3: 1 fichier(s) 3DS, 74330 vegetaux
+troncon 4: collision au sol dans 60 m de la route (13169 triangles lointains sans collision)
+troncon 4: 1 fichier(s) 3DS, 71837 vegetaux
+troncon 5: collision au sol dans 60 m de la route (11994 triangles lointains sans collision)
+troncon 5: 1 fichier(s) 3DS, 68920 vegetaux
+troncon 6: collision au sol dans 60 m de la route (13475 triangles lointains sans collision)
+troncon 6: 1 fichier(s) 3DS, 75072 vegetaux
+troncon 7: collision au sol dans 60 m de la route (14408 triangles lointains sans collision)
+troncon 7: 1 fichier(s) 3DS, 74720 vegetaux
+troncon 8: collision au sol dans 60 m de la route (13459 triangles lointains sans collision)
+troncon 8: 1 fichier(s) 3DS, 74031 vegetaux
+troncon 9: collision au sol dans 60 m de la route (14594 triangles lointains sans collision)
+troncon 9: 1 fichier(s) 3DS, 72804 vegetaux
+troncon 10: collision au sol dans 60 m de la route (14885 triangles lointains sans collision)
+troncon 10: 1 fichier(s) 3DS, 71137 vegetaux
+troncon 11: collision au sol dans 60 m de la route (16181 triangles lointains sans collision)
+troncon 11: 1 fichier(s) 3DS, 71783 vegetaux
+troncon 12: collision au sol dans 60 m de la route (11946 triangles lointains sans collision)
+troncon 12: 1 fichier(s) 3DS, 74389 vegetaux
+troncon 13: collision au sol dans 60 m de la route (13024 triangles lointains sans collision)
+troncon 13: 1 fichier(s) 3DS, 73734 vegetaux
+troncon 14: collision au sol dans 60 m de la route (12794 triangles lointains sans collision)
+troncon 14: 1 fichier(s) 3DS, 72614 vegetaux
+troncon 15: collision au sol dans 60 m de la route (12712 triangles lointains sans collision)
+troncon 15: 1 fichier(s) 3DS, 74297 vegetaux
+troncon 16: collision au sol dans 60 m de la route (12126 triangles lointains sans collision)
+troncon 16: 1 fichier(s) 3DS, 73303 vegetaux
+troncon 17: collision au sol dans 60 m de la route (12188 triangles lointains sans collision)
+troncon 17: 1 fichier(s) 3DS, 70065 vegetaux
+troncon 18: collision au sol dans 60 m de la route (14199 triangles lointains sans collision)
+troncon 18: 1 fichier(s) 3DS, 73653 vegetaux
+troncon 19: collision au sol dans 60 m de la route (13937 triangles lointains sans collision)
+troncon 19: 1 fichier(s) 3DS, 73906 vegetaux
+troncon 20: collision au sol dans 60 m de la route (12162 triangles lointains sans collision)
+troncon 20: 1 fichier(s) 3DS, 78663 vegetaux
+troncon 21: collision au sol dans 60 m de la route (11636 triangles lointains sans collision)
+troncon 21: 1 fichier(s) 3DS, 77863 vegetaux
+troncon 22: collision au sol dans 60 m de la route (12033 triangles lointains sans collision)
+troncon 22: 1 fichier(s) 3DS, 79741 vegetaux
+troncon 23: collision au sol dans 60 m de la route (11735 triangles lointains sans collision)
+troncon 23: 1 fichier(s) 3DS, 75085 vegetaux
+troncon 24: collision au sol dans 60 m de la route (11423 triangles lointains sans collision)
+troncon 24: 1 fichier(s) 3DS, 74444 vegetaux
+troncon 25: collision au sol dans 60 m de la route (11698 triangles lointains sans collision)
+troncon 25: 1 fichier(s) 3DS, 73908 vegetaux
+troncon 26: collision au sol dans 60 m de la route (11515 triangles lointains sans collision)
+troncon 26: 1 fichier(s) 3DS, 75214 vegetaux
+troncon 27: collision au sol dans 60 m de la route (11896 triangles lointains sans collision)
+troncon 27: 1 fichier(s) 3DS, 75047 vegetaux
+troncon 28: collision au sol dans 60 m de la route (11327 triangles lointains sans collision)
+troncon 28: 1 fichier(s) 3DS, 74556 vegetaux
+troncon 29: collision au sol dans 60 m de la route (12000 triangles lointains sans collision)
+troncon 29: 1 fichier(s) 3DS, 74279 vegetaux
+troncon 30: collision au sol dans 60 m de la route (11202 triangles lointains sans collision)
+troncon 30: 1 fichier(s) 3DS, 75067 vegetaux
+troncon 31: collision au sol dans 60 m de la route (12056 triangles lointains sans collision)
+troncon 31: 1 fichier(s) 3DS, 75074 vegetaux
+troncon 32: collision au sol dans 60 m de la route (10994 triangles lointains sans collision)
+troncon 32: 1 fichier(s) 3DS, 74695 vegetaux
+troncon 33: collision au sol dans 60 m de la route (11933 triangles lointains sans collision)
+troncon 33: 1 fichier(s) 3DS, 77719 vegetaux
+troncon 34: collision au sol dans 60 m de la route (11863 triangles lointains sans collision)
+troncon 34: 1 fichier(s) 3DS, 75848 vegetaux
+troncon 35: collision au sol dans 60 m de la route (10803 triangles lointains sans collision)
+troncon 35: 1 fichier(s) 3DS, 75102 vegetaux
+troncon 36: collision au sol dans 60 m de la route (11206 triangles lointains sans collision)
+troncon 36: 1 fichier(s) 3DS, 74129 vegetaux
+troncon 37: collision au sol dans 60 m de la route (11345 triangles lointains sans collision)
+troncon 37: 1 fichier(s) 3DS, 75060 vegetaux
+troncon 38: collision au sol dans 60 m de la route (11941 triangles lointains sans collision)
+troncon 38: 1 fichier(s) 3DS, 74597 vegetaux
+troncon 39: collision au sol dans 60 m de la route (14915 triangles lointains sans collision)
+troncon 39: 1 fichier(s) 3DS, 73566 vegetaux
+troncon 40: collision au sol dans 60 m de la route (11542 triangles lointains sans collision)
+troncon 40: 1 fichier(s) 3DS, 75718 vegetaux
+troncon 41: collision au sol dans 60 m de la route (12306 triangles lointains sans collision)
+troncon 41: 1 fichier(s) 3DS, 75354 vegetaux
+troncon 42: collision au sol dans 60 m de la route (12682 triangles lointains sans collision)
+troncon 42: 1 fichier(s) 3DS, 74621 vegetaux
+troncon 43: collision au sol dans 60 m de la route (13307 triangles lointains sans collision)
+troncon 43: 1 fichier(s) 3DS, 71743 vegetaux
+troncon 44: collision au sol dans 60 m de la route (14247 triangles lointains sans collision)
+troncon 44: 1 fichier(s) 3DS, 71715 vegetaux
+troncon 45: collision au sol dans 60 m de la route (13003 triangles lointains sans collision)
+troncon 45: 1 fichier(s) 3DS, 74356 vegetaux
+troncon 46: collision au sol dans 60 m de la route (13782 triangles lointains sans collision)
+troncon 46: 1 fichier(s) 3DS, 72797 vegetaux
+troncon 47: collision au sol dans 60 m de la route (12566 triangles lointains sans collision)
+troncon 47: 1 fichier(s) 3DS, 72511 vegetaux
+troncon 48: collision au sol dans 60 m de la route (12999 triangles lointains sans collision)
+troncon 48: 1 fichier(s) 3DS, 73271 vegetaux
+troncon 49: collision au sol dans 60 m de la route (11538 triangles lointains sans collision)
+troncon 49: 1 fichier(s) 3DS, 74424 vegetaux
+troncon 50: collision au sol dans 60 m de la route (12749 triangles lointains sans collision)
+troncon 50: 1 fichier(s) 3DS, 71539 vegetaux
+troncon 51: collision au sol dans 60 m de la route (12162 triangles lointains sans collision)
+troncon 51: 1 fichier(s) 3DS, 73442 vegetaux
+troncon 52: collision au sol dans 60 m de la route (11220 triangles lointains sans collision)
+troncon 52: 1 fichier(s) 3DS, 75974 vegetaux
+troncon 53: collision au sol dans 60 m de la route (10677 triangles lointains sans collision)
+troncon 53: 1 fichier(s) 3DS, 74939 vegetaux
+troncon 54: collision au sol dans 60 m de la route (10620 triangles lointains sans collision)
+troncon 54: 1 fichier(s) 3DS, 75467 vegetaux
+troncon 55: collision au sol dans 60 m de la route (10104 triangles lointains sans collision)
+troncon 55: 1 fichier(s) 3DS, 74866 vegetaux
+troncon 56: collision au sol dans 60 m de la route (9694 triangles lointains sans collision)
+troncon 56: 1 fichier(s) 3DS, 75446 vegetaux
+troncon 57: collision au sol dans 60 m de la route (9521 triangles lointains sans collision)
+troncon 57: 1 fichier(s) 3DS, 75308 vegetaux
+troncon 58: collision au sol dans 60 m de la route (8652 triangles lointains sans collision)
+troncon 58: 1 fichier(s) 3DS, 74178 vegetaux
+troncon 59: collision au sol dans 60 m de la route (10776 triangles lointains sans collision)
+troncon 59: 1 fichier(s) 3DS, 74753 vegetaux
+troncon 60: collision au sol dans 60 m de la route (10234 triangles lointains sans collision)
+troncon 60: 1 fichier(s) 3DS, 74935 vegetaux
+troncon 61: collision au sol dans 60 m de la route (11114 triangles lointains sans collision)
+troncon 61: 1 fichier(s) 3DS, 74936 vegetaux
+troncon 62: collision au sol dans 60 m de la route (10615 triangles lointains sans collision)
+troncon 62: 1 fichier(s) 3DS, 74928 vegetaux
+troncon 63: collision au sol dans 60 m de la route (10188 triangles lointains sans collision)
+troncon 63: 1 fichier(s) 3DS, 74906 vegetaux
+troncon 64: collision au sol dans 60 m de la route (10292 triangles lointains sans collision)
+troncon 64: 1 fichier(s) 3DS, 75388 vegetaux
+troncon 65: collision au sol dans 60 m de la route (11799 triangles lointains sans collision)
+troncon 65: 1 fichier(s) 3DS, 74768 vegetaux
+troncon 66: collision au sol dans 60 m de la route (11339 triangles lointains sans collision)
+troncon 66: 1 fichier(s) 3DS, 74470 vegetaux
+troncon 67: collision au sol dans 60 m de la route (10416 triangles lointains sans collision)
+troncon 67: 1 fichier(s) 3DS, 75011 vegetaux
+troncon 68: collision au sol dans 60 m de la route (8837 triangles lointains sans collision)
+troncon 68: 1 fichier(s) 3DS, 75593 vegetaux
+troncon 69: collision au sol dans 60 m de la route (9807 triangles lointains sans collision)
+troncon 69: 1 fichier(s) 3DS, 75277 vegetaux
+troncon 70: collision au sol dans 60 m de la route (11185 triangles lointains sans collision)
+troncon 70: 1 fichier(s) 3DS, 74732 vegetaux
+troncon 71: collision au sol dans 60 m de la route (11050 triangles lointains sans collision)
+troncon 71: 1 fichier(s) 3DS, 75037 vegetaux
+troncon 72: collision au sol dans 60 m de la route (11186 triangles lointains sans collision)
+troncon 72: 1 fichier(s) 3DS, 75348 vegetaux
+troncon 73: collision au sol dans 60 m de la route (11928 triangles lointains sans collision)
+troncon 73: 1 fichier(s) 3DS, 73939 vegetaux
+troncon 74: collision au sol dans 60 m de la route (12884 triangles lointains sans collision)
+troncon 74: 1 fichier(s) 3DS, 74050 vegetaux
+troncon 75: collision au sol dans 60 m de la route (10870 triangles lointains sans collision)
+troncon 75: 1 fichier(s) 3DS, 74546 vegetaux
+troncon 76: collision au sol dans 60 m de la route (11190 triangles lointains sans collision)
+troncon 76: 1 fichier(s) 3DS, 74548 vegetaux
+troncon 77: collision au sol dans 60 m de la route (13252 triangles lointains sans collision)
+troncon 77: 1 fichier(s) 3DS, 72475 vegetaux
+troncon 78: collision au sol dans 60 m de la route (12282 triangles lointains sans collision)
+troncon 78: 1 fichier(s) 3DS, 74147 vegetaux
+troncon 79: collision au sol dans 60 m de la route (11062 triangles lointains sans collision)
+troncon 79: 1 fichier(s) 3DS, 71808 vegetaux
+troncon 80: collision au sol dans 60 m de la route (11326 triangles lointains sans collision)
+troncon 80: 1 fichier(s) 3DS, 74466 vegetaux
+troncon 81: collision au sol dans 60 m de la route (11483 triangles lointains sans collision)
+troncon 81: 1 fichier(s) 3DS, 74659 vegetaux
+troncon 82: collision au sol dans 60 m de la route (10370 triangles lointains sans collision)
+troncon 82: 1 fichier(s) 3DS, 74560 vegetaux
+troncon 83: collision au sol dans 60 m de la route (11402 triangles lointains sans collision)
+troncon 83: 1 fichier(s) 3DS, 74847 vegetaux
+troncon 84: collision au sol dans 60 m de la route (11505 triangles lointains sans collision)
+troncon 84: 1 fichier(s) 3DS, 72006 vegetaux
+troncon 85: collision au sol dans 60 m de la route (10806 triangles lointains sans collision)
+troncon 85: 1 fichier(s) 3DS, 75139 vegetaux
+troncon 86: collision au sol dans 60 m de la route (10737 triangles lointains sans collision)
+troncon 86: 1 fichier(s) 3DS, 75616 vegetaux
+troncon 87: collision au sol dans 60 m de la route (10579 triangles lointains sans collision)
+troncon 87: 1 fichier(s) 3DS, 75662 vegetaux
+troncon 88: collision au sol dans 60 m de la route (10821 triangles lointains sans collision)
+troncon 88: 1 fichier(s) 3DS, 75215 vegetaux
+troncon 89: collision au sol dans 60 m de la route (11160 triangles lointains sans collision)
+troncon 89: 1 fichier(s) 3DS, 74524 vegetaux
+troncon 90: collision au sol dans 60 m de la route (11074 triangles lointains sans collision)
+troncon 90: 1 fichier(s) 3DS, 75132 vegetaux
+troncon 91: collision au sol dans 60 m de la route (10938 triangles lointains sans collision)
+troncon 91: 1 fichier(s) 3DS, 75191 vegetaux
+troncon 92: collision au sol dans 60 m de la route (11399 triangles lointains sans collision)
+troncon 92: 1 fichier(s) 3DS, 73991 vegetaux
+troncon 93: collision au sol dans 60 m de la route (11641 triangles lointains sans collision)
+troncon 93: 1 fichier(s) 3DS, 74444 vegetaux
+troncon 94: collision au sol dans 60 m de la route (11463 triangles lointains sans collision)
+troncon 94: 1 fichier(s) 3DS, 74814 vegetaux
+troncon 95: collision au sol dans 60 m de la route (11162 triangles lointains sans collision)
+troncon 95: 1 fichier(s) 3DS, 74385 vegetaux
+troncon 96: collision au sol dans 60 m de la route (11547 triangles lointains sans collision)
+troncon 96: 1 fichier(s) 3DS, 74550 vegetaux
+troncon 97: collision au sol dans 60 m de la route (11540 triangles lointains sans collision)
+troncon 97: 1 fichier(s) 3DS, 73475 vegetaux
+troncon 98: collision au sol dans 60 m de la route (11149 triangles lointains sans collision)
+troncon 98: 1 fichier(s) 3DS, 74915 vegetaux
+troncon 99: collision au sol dans 60 m de la route (10775 triangles lointains sans collision)
+troncon 99: 1 fichier(s) 3DS, 74234 vegetaux
+troncon 100: collision au sol dans 60 m de la route (9946 triangles lointains sans collision)
+troncon 100: 1 fichier(s) 3DS, 73501 vegetaux
+troncon 101: collision au sol dans 60 m de la route (11842 triangles lointains sans collision)
+troncon 101: 1 fichier(s) 3DS, 74454 vegetaux
+troncon 102: collision au sol dans 60 m de la route (10484 triangles lointains sans collision)
+troncon 102: 1 fichier(s) 3DS, 72644 vegetaux
+troncon 103: collision au sol dans 60 m de la route (11430 triangles lointains sans collision)
+troncon 103: 1 fichier(s) 3DS, 74715 vegetaux
+troncon 104: collision au sol dans 60 m de la route (10739 triangles lointains sans collision)
+troncon 104: 1 fichier(s) 3DS, 75075 vegetaux
+troncon 105: collision au sol dans 60 m de la route (11106 triangles lointains sans collision)
+troncon 105: 1 fichier(s) 3DS, 75099 vegetaux
+troncon 106: collision au sol dans 60 m de la route (11945 triangles lointains sans collision)
+troncon 106: 1 fichier(s) 3DS, 74909 vegetaux
+troncon 107: collision au sol dans 60 m de la route (10198 triangles lointains sans collision)
+troncon 107: 1 fichier(s) 3DS, 71423 vegetaux
+troncon 108: collision au sol dans 60 m de la route (12415 triangles lointains sans collision)
+troncon 108: 1 fichier(s) 3DS, 74709 vegetaux
+troncon 109: collision au sol dans 60 m de la route (2830 triangles lointains sans collision)
+troncon 109: 1 fichier(s) 3DS, 29016 vegetaux
+part_c98_00.3ds | 14452 | 34536 | 1
+part_c99_00.3ds | 14233 | 36862 | 1
+# total : 1763698 triangles de route dans 110 fichiers
+arbres : tiles/rn1_km0-218_365/c00/trees.txt
+arbres : tiles/rn1_km0-218_365/c01/trees.txt
+arbres : tiles/rn1_km0-218_365/c02/trees.txt
+arbres : tiles/rn1_km0-218_365/c03/trees.txt
+arbres : tiles/rn1_km0-218_365/c04/trees.txt
+arbres : tiles/rn1_km0-218_365/c05/trees.txt
+arbres : tiles/rn1_km0-218_365/c06/trees.txt
+arbres : tiles/rn1_km0-218_365/c07/trees.txt
+arbres : tiles/rn1_km0-218_365/c08/trees.txt
+arbres : tiles/rn1_km0-218_365/c09/trees.txt
+arbres : tiles/rn1_km0-218_365/c10/trees.txt
+arbres : tiles/rn1_km0-218_365/c11/trees.txt
+arbres : tiles/rn1_km0-218_365/c12/trees.txt
+arbres : tiles/rn1_km0-218_365/c13/trees.txt
+arbres : tiles/rn1_km0-218_365/c14/trees.txt
+arbres : tiles/rn1_km0-218_365/c15/trees.txt
+arbres : tiles/rn1_km0-218_365/c16/trees.txt
+arbres : tiles/rn1_km0-218_365/c17/trees.txt
+arbres : tiles/rn1_km0-218_365/c18/trees.txt
+arbres : tiles/rn1_km0-218_365/c19/trees.txt
+arbres : tiles/rn1_km0-218_365/c20/trees.txt
+arbres : tiles/rn1_km0-218_365/c21/trees.txt
+arbres : tiles/rn1_km0-218_365/c22/trees.txt
+arbres : tiles/rn1_km0-218_365/c23/trees.txt
+arbres : tiles/rn1_km0-218_365/c24/trees.txt
+arbres : tiles/rn1_km0-218_365/c25/trees.txt
+arbres : tiles/rn1_km0-218_365/c26/trees.txt
+arbres : tiles/rn1_km0-218_365/c27/trees.txt
+arbres : tiles/rn1_km0-218_365/c28/trees.txt
+arbres : tiles/rn1_km0-218_365/c29/trees.txt
+arbres : tiles/rn1_km0-218_365/c30/trees.txt
+arbres : tiles/rn1_km0-218_365/c31/trees.txt
+arbres : tiles/rn1_km0-218_365/c32/trees.txt
+arbres : tiles/rn1_km0-218_365/c33/trees.txt
+arbres : tiles/rn1_km0-218_365/c34/trees.txt
+arbres : tiles/rn1_km0-218_365/c35/trees.txt
+arbres : tiles/rn1_km0-218_365/c36/trees.txt
+arbres : tiles/rn1_km0-218_365/c37/trees.txt
+arbres : tiles/rn1_km0-218_365/c38/trees.txt
+arbres : tiles/rn1_km0-218_365/c39/trees.txt
+arbres : tiles/rn1_km0-218_365/c40/trees.txt
+arbres : tiles/rn1_km0-218_365/c41/trees.txt
+arbres : tiles/rn1_km0-218_365/c42/trees.txt
+arbres : tiles/rn1_km0-218_365/c43/trees.txt
+arbres : tiles/rn1_km0-218_365/c44/trees.txt
+arbres : tiles/rn1_km0-218_365/c45/trees.txt
+arbres : tiles/rn1_km0-218_365/c46/trees.txt
+arbres : tiles/rn1_km0-218_365/c47/trees.txt
+arbres : tiles/rn1_km0-218_365/c48/trees.txt
+arbres : tiles/rn1_km0-218_365/c49/trees.txt
+arbres : tiles/rn1_km0-218_365/c50/trees.txt
+arbres : tiles/rn1_km0-218_365/c51/trees.txt
+arbres : tiles/rn1_km0-218_365/c52/trees.txt
+arbres : tiles/rn1_km0-218_365/c53/trees.txt
+arbres : tiles/rn1_km0-218_365/c54/trees.txt
+arbres : tiles/rn1_km0-218_365/c55/trees.txt
+arbres : tiles/rn1_km0-218_365/c56/trees.txt
+arbres : tiles/rn1_km0-218_365/c57/trees.txt
+arbres : tiles/rn1_km0-218_365/c58/trees.txt
+arbres : tiles/rn1_km0-218_365/c59/trees.txt
+arbres : tiles/rn1_km0-218_365/c60/trees.txt
+arbres : tiles/rn1_km0-218_365/c61/trees.txt
+arbres : tiles/rn1_km0-218_365/c62/trees.txt
+arbres : tiles/rn1_km0-218_365/c63/trees.txt
+arbres : tiles/rn1_km0-218_365/c64/trees.txt
+arbres : tiles/rn1_km0-218_365/c65/trees.txt
+arbres : tiles/rn1_km0-218_365/c66/trees.txt
+arbres : tiles/rn1_km0-218_365/c67/trees.txt
+arbres : tiles/rn1_km0-218_365/c68/trees.txt
+arbres : tiles/rn1_km0-218_365/c69/trees.txt
+arbres : tiles/rn1_km0-218_365/c70/trees.txt
+arbres : tiles/rn1_km0-218_365/c71/trees.txt
+arbres : tiles/rn1_km0-218_365/c72/trees.txt
+arbres : tiles/rn1_km0-218_365/c73/trees.txt
+arbres : tiles/rn1_km0-218_365/c74/trees.txt
+arbres : tiles/rn1_km0-218_365/c75/trees.txt
+arbres : tiles/rn1_km0-218_365/c76/trees.txt
+arbres : tiles/rn1_km0-218_365/c77/trees.txt
+arbres : tiles/rn1_km0-218_365/c78/trees.txt
+arbres : tiles/rn1_km0-218_365/c79/trees.txt
+arbres : tiles/rn1_km0-218_365/c80/trees.txt
+arbres : tiles/rn1_km0-218_365/c81/trees.txt
+arbres : tiles/rn1_km0-218_365/c82/trees.txt
+arbres : tiles/rn1_km0-218_365/c83/trees.txt
+arbres : tiles/rn1_km0-218_365/c84/trees.txt
+arbres : tiles/rn1_km0-218_365/c85/trees.txt
+arbres : tiles/rn1_km0-218_365/c86/trees.txt
+arbres : tiles/rn1_km0-218_365/c87/trees.txt
+arbres : tiles/rn1_km0-218_365/c88/trees.txt
+arbres : tiles/rn1_km0-218_365/c89/trees.txt
+arbres : tiles/rn1_km0-218_365/c90/trees.txt
+arbres : tiles/rn1_km0-218_365/c91/trees.txt
+arbres : tiles/rn1_km0-218_365/c92/trees.txt
+arbres : tiles/rn1_km0-218_365/c93/trees.txt
+arbres : tiles/rn1_km0-218_365/c94/trees.txt
+arbres : tiles/rn1_km0-218_365/c95/trees.txt
+arbres : tiles/rn1_km0-218_365/c96/trees.txt
+arbres : tiles/rn1_km0-218_365/c97/trees.txt
+arbres : tiles/rn1_km0-218_365/c98/trees.txt
+arbres : tiles/rn1_km0-218_365/c99/trees.txt
+arbres : tiles/rn1_km0-218_365/c100/trees.txt
+arbres : tiles/rn1_km0-218_365/c101/trees.txt
+arbres : tiles/rn1_km0-218_365/c102/trees.txt
+arbres : tiles/rn1_km0-218_365/c103/trees.txt
+arbres : tiles/rn1_km0-218_365/c104/trees.txt
+arbres : tiles/rn1_km0-218_365/c105/trees.txt
+arbres : tiles/rn1_km0-218_365/c106/trees.txt
+arbres : tiles/rn1_km0-218_365/c107/trees.txt
+arbres : tiles/rn1_km0-218_365/c108/trees.txt
+arbres : tiles/rn1_km0-218_365/c109/trees.txt
+
+Index fabriqué : 2916 zones, 3922469 végétaux, 0 bâtiments, 56.1 Mo -> /home/runner/work/rsmg-map-generator/rsmg-map-generator/rsmg_out/RSMG/maps/rn1_km0-218_365/scenery_idx
+Publie ce dossier `scenery_idx` AVEC la carte (même dossier que trees.txt).
+rn1_km0-218_365_RSMG.zip 279.9 Mo
