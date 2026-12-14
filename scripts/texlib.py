@@ -199,47 +199,75 @@ def voronoi(h, w, n, rng, warp=0.0):
 
 
 # ----------------------------------------------------------------------------- sols
+def gravel(h, w, n, rng, pal, warp=1.5, gap=(70, 60, 50), dome_k=0.5, hmax=6.0):
+    """Gravier dense : une cellule de Voronoi = un caillou (dome ombre, couleur propre, joints sombres).
+    Retourne (couleur, hauteur). Raccord conserve."""
+    cs = np.sqrt(h * w / n)
+    edge, cid = voronoi(h, w, n, rng, warp=warp * cs / 8)
+    dome = smooth(edge, 0.0, dome_k * cs)
+    pal = np.array(pal, float)
+    cols = pal[rng.integers(len(pal), size=n)] * rng.uniform(0.78, 1.18, (n, 1))
+    col = cols[cid]
+    top = rng.uniform(0.55, 1.0, n)[cid]
+    tex = 1 + 0.10 * noise(h, w, w / 2.2, rng)
+    col = lerp(np.array(gap, float), col * tex[..., None], 0.18 + 0.82 * dome)
+    return col, hmax * dome * top
+
+
 def herbe(S, rng=RNG):
-    """Savane malgache : olive + paille doree + plaques de terre rouge, brins individuels."""
-    m = fbm(S, S, 2.5, 4)
-    m2 = fbm(S, S, 7, 3)
-    base = ramp(m, [(0.0, (84, 92, 44)), (0.35, (112, 112, 56)), (0.62, (156, 140, 78)), (1.0, (190, 168, 102))])
-    soil = smooth(m2, 0.66, 0.80)
-    base = lerp(base, ramp(fbm(S, S, 12, 3), [(0, (138, 82, 52)), (1, (176, 116, 74))]), soil * 0.85)
-    base *= (0.82 + 0.34 * fbm(S, S, 40, 3))[..., None]
-
-    def col(x, y):
-        c = base[y, x]
-        r = rng.random(len(x))[:, None]
-        c = c * rng.uniform(0.72, 1.28, (len(x), 1))
-        c = np.where(r < 0.14, np.array([214, 192, 124]) * rng.uniform(0.8, 1.05, (len(x), 1)), c)
-        c = np.where(r > 0.90, np.array([66, 88, 40]) * rng.uniform(0.8, 1.2, (len(x), 1)), c)
-        return c
-
+    """Savane malgache : sous-couche sombre, touffes olive et paille, terre rouge discrete, brins en 3 couches."""
     k = S / 1024.0
-    base = strokes(base, int(S * S / 30), (7, 26), (1, 1), col, angle=0.0, spread=0.55, rng=rng, hscale=k)
-    base = strokes(base, int(S * S / 90), (12, 34), (1, 2), col, angle=0.1, spread=0.45, rng=rng, hscale=k)
-    base *= (0.9 + 0.2 * fbm(S, S, 90, 2))[..., None]
+    m = fbm(S, S, 2.5, 4, rng=rng)
+    m2 = fbm(S, S, 9, 4, rng=rng)
+    m3 = fbm(S, S, 26, 3, rng=rng)
+    base = ramp(m, [(0.0, (56, 68, 32)), (0.35, (88, 96, 46)), (0.65, (128, 122, 62)), (1.0, (168, 150, 84))])
+    soil = smooth(m2 + 0.25 * (m3 - 0.5), 0.70, 0.86) * 0.62
+    base = lerp(base, ramp(m3, [(0, (112, 70, 44)), (1, (156, 104, 68))]), soil)
+    base = base * (0.78 + 0.44 * fbm(S, S, 55, 3, rng=rng))[..., None]
+    dark_amt = 0.78 + 0.22 * fbm(S, S, 6, 3, rng=rng)
+
+    def mk(light, spread_c):
+        def col(x, y):
+            c = base[y, x] * light
+            r = rng.random(len(x))[:, None]
+            c = c * rng.uniform(1 - spread_c, 1 + spread_c, (len(x), 1))
+            c = np.where(r < 0.10, np.array([196, 174, 108]) * rng.uniform(0.8, 1.05, (len(x), 1)) * light, c)
+            c = np.where(r > 0.88, np.array([62, 84, 36]) * rng.uniform(0.8, 1.25, (len(x), 1)), c)
+            return c
+        return col
+
+    base = strokes(base * dark_amt[..., None], int(S * S / 14), (5, 15), (1, 1), mk(0.62, 0.25), spread=0.9, rng=rng, hscale=k)   # sous-couche
+    base = strokes(base, int(S * S / 24), (8, 24), (1, 1), mk(0.95, 0.28), spread=0.6, rng=rng, hscale=k)
+    base = strokes(base, int(S * S / 80), (12, 32), (1, 1), mk(1.04, 0.2), angle=0.1, spread=0.5, rng=rng, hscale=k)               # grands brins clairs
+    # ombres douces entre les touffes + micro contraste
+    tuft = fbm(S, S, 38, 3, rng=rng)
+    base = base * (0.84 + 0.30 * tuft)[..., None]
     return base
 
 
 def bord(S, rng=RNG):
-    """Accotement : sable clair + gravillons + quelques brins secs."""
-    t = fbm(S, S, 4, 4)
-    base = ramp(t, [(0, (166, 146, 112)), (0.5, (192, 172, 134)), (1, (214, 198, 160))])
-    base *= (0.9 + 0.2 * fbm(S, S, 60, 3))[..., None]
+    """Accotement : sable compacte + vrai gravier (cailloux ombres, couleurs naturelles), poussiere, brins secs."""
     k = S / 1024.0
-    pal = [(128, 118, 104), (162, 148, 126), (98, 88, 78), (186, 168, 138), (146, 110, 84), (210, 198, 176)]
-    base = pebbles(base, int(S * S / 900), (1.6, 6.5), pal, rng=rng, hscale=k)
-    base = pebbles(base, int(S * S / 250), (0.8, 2.2), pal, rng=rng, hscale=k)
-    # traces de passage (pneus, pieds)
-    tr = fbm(S, S, 3, 2)
-    base *= (0.94 + 0.1 * smooth(tr, 0.4, 0.7))[..., None]
+    sand = ramp(fbm(S, S, 4, 4, rng=rng), [(0, (150, 128, 98)), (0.5, (182, 160, 124)), (1, (208, 190, 152))])
+    sand = sand * (0.9 + 0.2 * fbm(S, S, 80, 3, rng=rng))[..., None] * (1 + 0.05 * noise(S, S, S / 2.2, rng))[..., None]
+    pal = [(150, 138, 122), (178, 160, 134), (120, 108, 94), (196, 178, 148), (160, 120, 92), (214, 202, 180), (100, 92, 84)]
+    g1, h1 = gravel(S, S, int(S * S / 60 / k / k), rng, pal, warp=0.8, gap=(96, 80, 62), hmax=4.0)        # gravillon fin dense
+    g2, h2 = gravel(S, S, int(S * S / 420 / k / k), rng, pal, warp=0.8, gap=(96, 80, 62), hmax=6.0)       # gros cailloux
+    m_fine = smooth(fbm(S, S, 5, 4, rng=rng), 0.42, 0.66)
+    m_big = smooth(fbm(S, S, 9, 3, rng=rng), 0.64, 0.78) * 0.85
+    img = lerp(sand, g1, m_fine)
+    height = h1 * m_fine
+    img = lerp(img, g2, m_big)
+    height = height * (1 - m_big) + h2 * m_big
+    img = relief(img, height * k, 0.55)
+    # poussiere claire dans les creux
+    dust = smooth(fbm(S, S, 14, 3, rng=rng), 0.55, 0.8) * 0.35 * (1 - np.clip(height / 6, 0, 1))
+    img = lerp(img, np.array([204, 186, 150.0]), dust)
 
     def col(x, y):
-        return np.array([150, 138, 80]) * rng.uniform(0.7, 1.3, (len(x), 1))
-    base = strokes(base, int(S * S / 1800), (8, 26), (1, 1), col, spread=0.6, rng=rng, hscale=k)
-    return base
+        return np.array([150, 136, 84]) * rng.uniform(0.65, 1.3, (len(x), 1))
+    img = strokes(img, int(S * S / 2400), (8, 24), (1, 1), col, spread=0.6, rng=rng, hscale=k)
+    return img * (0.94 + 0.10 * smooth(fbm(S, S, 3, 2, rng=rng), 0.4, 0.7))[..., None]
 
 
 def laterite(S, rng=RNG):
@@ -393,7 +421,7 @@ def route(W=768, H=3072, rng=RNG, edge_lines=True, center_line=False):
 
     # gravillons (granulats de l'enrobe)
     pal = [(128, 122, 114), (96, 92, 90), (150, 140, 124), (58, 56, 58)]
-    img = pebbles(img, int(W * H / 420), (0.6, 1.7), pal, rng=rng, shadow=0.6)
+    img = pebbles(img, int(W * H / 260), (0.7, 2.0), pal, rng=rng, shadow=0.6)
 
     # fissures fines
     img = polylines(img, crack_paths(26, W, H, 330, rng, vertical=True, wander=0.2, branch=1.0), (28, 27, 28), 1, 0.8)
@@ -408,15 +436,19 @@ def route(W=768, H=3072, rng=RNG, edge_lines=True, center_line=False):
 
     # rustines : bitume frais plus sombre, bords irreguliers legerement en relief
     for _ in range(8):
-        q = blob(rng.uniform(0.8, 6.2) * mpx, rng.uniform(0, H), rng.uniform(0.35, 1.0) * mpx, rng.uniform(0.6, 2.2) * mpx, wob=0.3, p=8)
-        m = smooth(1.0 - q, -0.03, 0.03)
-        tar = (46 + 4.5 * fine)[..., None] * np.array([1.0, 0.99, 1.02])
-        img = lerp(img, tar, m * 0.82)
-        height = height + 1.2 * m
+        q = blob(rng.uniform(0.8, 6.2) * mpx, rng.uniform(0, H), rng.uniform(0.35, 1.0) * mpx, rng.uniform(0.6, 2.2) * mpx, wob=1.1, p=3.2)
+        m = smooth(1.0 - q, -0.04, 0.05)
+        tar = (50 + 5.5 * fine)[..., None] * np.array([1.0, 0.99, 1.02])
+        img = lerp(img, tar, m * 0.62)
+        seam = np.clip(smooth(1.06 - q, 0, 0.04) - smooth(0.98 - q, 0, 0.04), 0, 1)
+        img = lerp(img, np.array([26, 25, 26.0]), seam * 0.7)          # joint de la rustine
+        height = height + 1.2 * m - 1.0 * seam
 
     # nids de poule : forme irreguliere, fond de terre et de gravier, certains remplis d'eau
     dirt = ramp(fbm(H, W, 30, 3, rng=rng), [(0, (98, 66, 46)), (0.5, (128, 92, 64)), (1, (164, 130, 96))])
-    stones = pebbles(dirt, int(W * H / 260), (0.8, 2.8), [(150, 132, 110), (112, 90, 72), (172, 156, 134)], rng=rng)
+    gcol, gh = gravel(H, W, int(W * H / 90), rng, [(150, 132, 110), (112, 90, 72), (172, 156, 134), (132, 100, 78)], gap=(70, 50, 38), hmax=3.0)
+    stones = lerp(dirt, gcol, 0.8)
+    stones = relief(stones, gh, 1.0)
     sky = ramp(fbm(H, W, 12, 3, rng=rng), [(0, (70, 66, 60)), (0.55, (112, 116, 118)), (1, (170, 184, 194))])
     for i in range(14):
         big = i < 4
