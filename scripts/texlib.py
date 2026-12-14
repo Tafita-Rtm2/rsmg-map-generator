@@ -12,6 +12,7 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 from scipy.ndimage import gaussian_filter
+from scipy.spatial import cKDTree
 
 RNG = np.random.default_rng(2026)
 
@@ -32,11 +33,11 @@ def n01(z, k=0.26):
     return np.clip(0.5 + k * z, 0.0, 1.0)
 
 
-def fbm(h, w, base, octs=5, gain=0.55):
+def fbm(h, w, base, octs=5, gain=0.55, rng=None):
     tot = 0
     amp = 1.0
     for i in range(octs):
-        tot = tot + amp * noise(h, w, base * 2 ** i)
+        tot = tot + amp * noise(h, w, base * 2 ** i, rng)
         amp *= gain
     return n01(tot / (tot.std() + 1e-9))
 
@@ -170,6 +171,33 @@ def crack_paths(n, w, h, length, rng, vertical=False, wander=0.25, branch=0.25):
     return paths
 
 
+
+# ----------------------------------------------------------------------------- relief
+# Le jeu n'affiche qu'une texture de couleur : le relief (creux, bosses, ombres) est donc « cuit » dans l'image,
+# avec un soleil venant d'en haut a gauche.
+def relief(img, height, strength=1.0, sun=(-0.55, -0.60, 0.58)):
+    """height en pixels (positif = bosse) ; raccord conserve."""
+    gx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * 0.5 * strength
+    gy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * 0.5 * strength
+    lit = (-gx * sun[0] - gy * sun[1] + sun[2]) / np.sqrt(gx ** 2 + gy ** 2 + 1)
+    shade = np.clip(1 + 0.85 * (lit - sun[2]), 0.45, 1.5)
+    cavity = np.clip(1 + 0.03 * (height - gaussian_filter(height, 6, mode="wrap")), 0.7, 1.15)     # creux assombris
+    return img * (shade * cavity)[..., None]
+
+
+def voronoi(h, w, n, rng, warp=0.0):
+    """Cellules sans couture : (distance au bord de cellule en pixels, numero de cellule). Bords tordus par `warp` pixels."""
+    pts = rng.uniform(0, 1, (n, 2)) * (w, h)
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    if warp:
+        xx = xx + warp * noise(h, w, w / 24, rng)
+        yy = yy + warp * noise(h, w, w / 24, rng)
+    q = np.column_stack([xx.ravel() % w, yy.ravel() % h])
+    q[q >= (w, h)] = 0
+    d, i = cKDTree(pts, boxsize=(w, h)).query(q, k=2)
+    return (d[:, 1] - d[:, 0]).reshape(h, w), i[:, 0].reshape(h, w)
+
+
 # ----------------------------------------------------------------------------- sols
 def herbe(S, rng=RNG):
     """Savane malgache : olive + paille doree + plaques de terre rouge, brins individuels."""
@@ -215,38 +243,40 @@ def bord(S, rng=RNG):
 
 
 def laterite(S, rng=RNG):
-    t = fbm(S, S, 3, 5)
-    base = ramp(t, [(0, (132, 58, 36)), (0.35, (166, 80, 46)), (0.7, (192, 102, 58)), (1, (214, 130, 78))])
-    # ravinement : sillons de pluie
-    rid = 1 - np.abs(noise(S, S, 9) * 0.5)
-    base *= (0.86 + 0.14 * np.clip(rid, 0, 1))[..., None]
-    base *= (0.85 + 0.3 * fbm(S, S, 50, 3))[..., None]
+    """Terre rouge : mottes, rigoles de pluie, petits cailloux de la meme famille de couleur."""
     k = S / 1024.0
-    pal = [(206, 172, 138), (172, 134, 104), (92, 48, 38), (120, 66, 44), (226, 198, 168)]
-    base = pebbles(base, int(S * S / 500), (1.0, 4.5), pal, rng=rng, hscale=k)
-    base = pebbles(base, int(S * S / 6000), (4, 9), pal, rng=rng, hscale=k)
+    t = fbm(S, S, 3, 5, rng=rng)
+    base = ramp(t, [(0, (120, 52, 32)), (0.35, (150, 68, 38)), (0.7, (176, 88, 48)), (1, (196, 112, 66))])
+    h = (2.4 * noise(S, S, 14, rng) + 1.3 * noise(S, S, 45, rng) + 0.6 * noise(S, S, 140, rng)) * k
+    base = relief(base * (0.92 + 0.16 * fbm(S, S, 90, 2, rng=rng))[..., None], h, 1.1)
+    pal = [(178, 128, 94), (142, 90, 64), (100, 52, 38), (166, 100, 64)]
+    base = pebbles(base, int(S * S / 900), (1.0, 3.8), pal, rng=rng, hscale=k)
+    base = pebbles(base, int(S * S / 14000), (4, 10), pal, rng=rng, shadow=0.4, hscale=k)
 
     def col(x, y):
         return np.array([140, 126, 66]) * rng.uniform(0.7, 1.25, (len(x), 1))
-    base = strokes(base, int(S * S / 1500), (8, 22), (1, 1), col, spread=0.6, rng=rng, hscale=k)
-    return base
+    return strokes(base, int(S * S / 2500), (8, 22), (1, 1), col, spread=0.6, rng=rng, hscale=k)
 
 
 def falaise(S, rng=RNG):
-    """Talus de deblai : ravines verticales rouges/orange, strates, eboulis."""
-    wn = rng.normal(size=(S, S))
-    vert = gaussian_filter(wn, sigma=(S / 10, S / 220), mode="wrap")
-    vert = (vert - vert.mean()) / vert.std()
-    strat = gaussian_filter(rng.normal(size=(S, S)), sigma=(S / 300, S / 25), mode="wrap")
-    strat = (strat - strat.mean()) / strat.std()
-    t = n01(0.8 * vert + 0.07 * strat + 0.5 * noise(S, S, 5) + 0.12 * noise(S, S, 40), 0.22)
-    base = ramp(t, [(0, (112, 44, 30)), (0.28, (162, 66, 38)), (0.55, (204, 92, 48)), (0.8, (226, 128, 70)), (1, (238, 176, 120))])
-    base *= (0.86 + 0.28 * fbm(S, S, 60, 3))[..., None]
+    """Talus de deblai : ravines d'erosion irregulieres, strates, blocs et touffes, avec relief."""
     k = S / 1024.0
-    pal = [(214, 150, 104), (150, 70, 44), (232, 186, 140), (96, 44, 32)]
-    base = pebbles(base, int(S * S / 2500), (1.2, 4.0), pal, rng=rng, hscale=k)
-    base = polylines(base, crack_paths(int(14 * S / 1024) + 4, S, S, S / 2.0, rng, vertical=True, wander=0.08, branch=0.0), (84, 32, 22), 1, 0.4)
-    return base
+    xx = np.arange(S)[None, :] + 9 * k * noise(S, S, 5, rng) + 2.5 * k * noise(S, S, 30, rng)
+    gul = gaussian_filter(rng.normal(size=(1, S)), sigma=(0, S / 110), mode="wrap")[0]
+    gul = (gul - gul.mean()) / gul.std()
+    gully = np.interp(xx % S, np.arange(S), gul, period=S) * (0.55 + 0.45 * fbm(S, S, 4, 3, rng=rng))
+    strat = gaussian_filter(rng.normal(size=(S, S)), sigma=(S / 130, S / 12), mode="wrap")
+    strat = (strat - strat.mean()) / strat.std()
+    h = (11 * gully + 1.6 * strat + 2.0 * noise(S, S, 12, rng) + 1.4 * noise(S, S, 40, rng) + 0.5 * noise(S, S, 150, rng)) * k
+    t = n01(0.45 * noise(S, S, 4, rng) + 0.5 * strat + 0.35 * gully, 0.24)
+    base = ramp(t, [(0, (116, 50, 34)), (0.3, (148, 66, 40)), (0.58, (178, 88, 50)), (0.82, (196, 114, 68)), (1, (208, 150, 104))])
+    base = relief(base * (0.9 + 0.2 * fbm(S, S, 70, 3, rng=rng))[..., None], h, 0.9)
+    pal = [(184, 122, 82), (140, 68, 44), (104, 50, 36)]
+    base = pebbles(base, int(S * S / 3000), (1.2, 5.0), pal, rng=rng, shadow=0.45, hscale=k)
+
+    def col(x, y):
+        return np.array([112, 108, 56]) * rng.uniform(0.7, 1.3, (len(x), 1))
+    return strokes(base, int(S * S / 2600), (8, 24), (1, 1), col, angle=np.pi, spread=0.5, rng=rng, hscale=k)
 
 
 def sol_foret(S, rng=RNG):
@@ -292,27 +322,32 @@ def riziere(S, rng=RNG):
 
 
 def boue(S, rng=RNG):
-    t = fbm(S, S, 4, 5)
-    base = ramp(t, [(0, (62, 44, 30)), (0.5, (96, 70, 46)), (1, (134, 104, 72))])
-    cr = np.abs(noise(S, S, 24))
-    cracks = smooth(0.07 - cr, 0, 0.07) * smooth(fbm(S, S, 5, 2), 0.45, 0.65)
-    base *= (1 - 0.4 * cracks)[..., None]
-    wet = smooth(fbm(S, S, 5, 3), 0.7, 0.85)
-    base = lerp(base, base * 0.6 + np.array([40, 46, 50.0]) * 0.5, wet * 0.6)
+    """Boue : mottes en relief et flaques qui refletent le ciel."""
     k = S / 1024.0
-    base = pebbles(base, int(S * S / 3000), (1.5, 4), [(110, 96, 80), (150, 130, 106)], rng=rng, hscale=k)
-    return base
+    t = fbm(S, S, 4, 5, rng=rng)
+    base = ramp(t, [(0, (72, 46, 30)), (0.5, (108, 72, 46)), (1, (146, 104, 70))])
+    low = noise(S, S, 5, rng) + 0.35 * noise(S, S, 16, rng)
+    h = (4.0 * low + 1.8 * noise(S, S, 36, rng) + 0.6 * noise(S, S, 130, rng)) * k
+    water = smooth(-low, 1.15, 1.3)
+    base = relief(base, h * (1 - water), 1.1)
+    base *= (1 - 0.3 * smooth(-low, 0.6, 1.2))[..., None]                          # terre mouillee autour des flaques
+    sky = ramp(fbm(S, S, 6, 3, rng=rng), [(0, (84, 76, 66)), (0.55, (112, 108, 100)), (1, (150, 158, 162))])
+    base = lerp(base, sky, water * 0.85)
+    return pebbles(base, int(S * S / 5000), (1.5, 4), [(132, 104, 82), (100, 76, 58)], rng=rng, hscale=k)
 
 
 def roche(S, rng=RNG):
-    t = 0.6 * fbm(S, S, 3, 5) + 0.4 * n01(noise(S, S, 8) * 0.8 + 0.6 * gaussian_filter(noise(S, S, 20), (S / 150, S / 20), mode="wrap"))
-    base = ramp(np.clip(t, 0, 1), [(0, (84, 76, 70)), (0.45, (128, 118, 106)), (1, (176, 164, 148))])
-    cr = np.abs(noise(S, S, 18))
-    base *= (1 - 0.45 * smooth(0.06 - cr, 0, 0.06) * smooth(fbm(S, S, 5, 2), 0.45, 0.65))[..., None]
-    lich = smooth(fbm(S, S, 18, 3), 0.76, 0.9)
-    base = lerp(base, np.array([150, 150, 90.0]), lich * 0.35)
-    base *= (0.85 + 0.3 * fbm(S, S, 70, 3))[..., None]
-    return base
+    """Rocher : blocs fractures en relief, strates et lichen."""
+    k = S / 1024.0
+    edge, cell = voronoi(S, S, 40, rng, warp=5 * k)
+    tone = rng.uniform(-1, 1, 40)[cell]
+    crack = 1 - smooth(edge, 0, 9 * k)
+    h = (6 * tone - 8 * crack + 3.0 * noise(S, S, 14, rng) + 1.2 * noise(S, S, 50, rng) + 0.5 * noise(S, S, 160, rng)) * k
+    base = ramp(n01(noise(S, S, 4, rng) + 0.8 * tone, 0.24), [(0, (92, 84, 76)), (0.5, (132, 122, 108)), (1, (172, 160, 142))])
+    base = relief(base * (0.88 + 0.24 * fbm(S, S, 70, 3, rng=rng))[..., None], h, 1.0)
+    base *= (1 - 0.35 * crack * smooth(fbm(S, S, 6, 2, rng=rng), 0.35, 0.65))[..., None]
+    lich = smooth(fbm(S, S, 18, 3, rng=rng), 0.74, 0.9)
+    return lerp(base, np.array([138, 140, 88.0]), lich * 0.35)
 
 
 def eau(S, rng=RNG):
@@ -325,102 +360,104 @@ def eau(S, rng=RNG):
 
 # ----------------------------------------------------------------------------- route
 def route(W=768, H=3072, rng=RNG, edge_lines=True, center_line=False):
-    """Asphalte 7 m x 28 m. u (0..1) en travers : 0/1 = bords de chaussee, v = longueur."""
+    """Route nationale usee, 7 m x 28 m (texture) : granulats, traces de roues, rustines, faiencage,
+    nids de poule irreguliers (terre ou eau), bords casses avec laterite. Le relief est cuit dans la couleur."""
     u = ((np.arange(W) + 0.5) / W)[None, :]
     v = ((np.arange(H) + 0.5) / H)[:, None]
     d = np.minimum(u, 1 - u) * 7.0                      # distance au bord (m)
     mpx = W / 7.0                                       # pixels par metre
+    X = np.arange(W)[None, :].astype(float)
+    Y = np.arange(H)[:, None].astype(float)
+    warp_x = 9 * noise(H, W, W / 14, rng) + 4 * noise(H, W, W / 5, rng)
+    warp_y = 9 * noise(H, W, W / 14, rng) + 4 * noise(H, W, W / 5, rng)
 
-    macro = fbm(H, W, 5, 4)
-    L = 66 + 24 * (macro - 0.5)
-    fine = noise(H, W, W / 2.2)
-    mid = noise(H, W, W / 6)
-    coarse = noise(H, W, W / 14)
+    def blob(cx, cy, rx, ry, angle=0.0, wob=1.0, p=2):
+        """q < 1 a l'interieur d'une forme irreguliere (metres -> pixels), raccordee en longueur."""
+        dx = X + wob * warp_x - cx
+        dy = ((Y + wob * warp_y - cy + H / 2) % H) - H / 2
+        c, sn = np.cos(angle), np.sin(angle)
+        return (np.abs((dx * c + dy * sn) / rx) ** p + np.abs((dy * c - dx * sn) / ry) ** p) ** (1.0 / p)   # p grand = rectangle
 
-    # voies : 2 traces de roues par voie (polies, plus sombres, grain adouci)
-    wheel = np.zeros((H, 1 * W))
+    wheel = np.zeros((1, W))
     for c in (0.136, 0.364, 0.636, 0.864):
-        wheel = np.maximum(wheel, np.exp(-((u - c) / 0.034) ** 2))
-    wmod = (0.65 + 0.35 * n01(noise(H, 1, 6)))
-    wheel = wheel * wmod
-    oil = np.maximum(np.exp(-((u - 0.25) / 0.014) ** 2), np.exp(-((u - 0.75) / 0.014) ** 2)) * n01(noise(H, 1, 12), 0.35)
+        wheel = np.maximum(wheel, np.exp(-((u - c) / 0.045) ** 2))
+    wheel = wheel * (0.65 + 0.35 * n01(noise(H, 1, 6, rng)))
+    oil = np.maximum(np.exp(-((u - 0.25) / 0.02) ** 2), np.exp(-((u - 0.75) / 0.02) ** 2)) * n01(noise(H, 1, 12, rng), 0.35)
 
-    g = 1.0 - 0.45 * wheel
-    L = L * (1 - 0.12 * wheel) * (1 - 0.18 * oil)
-    L = L + g * (7.0 * fine + 4.0 * mid + 3.0 * coarse)
-    # gravillons clairs / sombres
-    L = np.where(noise(H, W, W / 1.4) > 1.7, L + 26 * g, L)
-    L = np.where(noise(H, W, W / 1.4) < -1.9, L - 14, L)
-    img = np.stack([L, L, L + 3.5], -1)
-    img[..., 0] += 2.0
+    L = 68 + 26 * (fbm(H, W, 5, 4, rng=rng) - 0.5)
+    L = L * (1 - 0.14 * wheel) * (1 - 0.14 * oil)
+    fine = noise(H, W, W / 2.6, rng)
+    L = L + (1 - 0.4 * wheel) * (5.5 * fine + 3.5 * noise(H, W, W / 7, rng))
+    img = np.stack([L + 2.0, L + 0.5, L + 1.5], -1)
+    height = 0.55 * (1 - 0.6 * wheel) * fine + 0.35 * noise(H, W, W / 9, rng) - 1.6 * wheel       # ornieres legeres
 
-    # fissures longues + fines
-    k = W / 768.0
-    cr = crack_paths(34, W, H, 360 * k, rng, vertical=True, wander=0.18, branch=1.0)
-    img = polylines(img, cr, (24, 24, 26), 1, 0.85)
-    cr2 = crack_paths(18, W, H, 140 * k, rng, vertical=False, wander=0.35, branch=1.2)
-    img = polylines(img, cr2, (26, 26, 28), 1, 0.75)
+    # gravillons (granulats de l'enrobe)
+    pal = [(128, 122, 114), (96, 92, 90), (150, 140, 124), (58, 56, 58)]
+    img = pebbles(img, int(W * H / 420), (0.6, 1.7), pal, rng=rng, shadow=0.6)
 
-    # rustines (reparations) : rectangles plus noirs avec joint de bitume
-    for _ in range(7):
-        bw, bh = rng.uniform(0.8, 3.2) * mpx, rng.uniform(1.2, 5.0) * mpx
-        x0, y0 = rng.uniform(0.2, 6.0) * mpx, rng.uniform(0, H)
-        ys = (np.arange(H) - y0) % H
-        xs = np.arange(W) - x0
-        inside = ((ys[:, None] < bh) & (xs[None, :] >= 0) & (xs[None, :] < bw)).astype(float)
-        edge = inside - (np.roll(np.roll(inside, 3, 0), 3, 1) * np.roll(np.roll(inside, -3, 0), -3, 1))
-        edge = np.clip(edge, 0, 1) + np.clip(inside - np.roll(inside, 3, 1), 0, 1)
-        inside = gaussian_filter(inside, 2.0)
-        img = img * (1 - 0.13 * inside)[..., None]
-        img = img * (1 - 0.18 * np.clip(gaussian_filter(edge, 1.2), 0, 1))[..., None]
+    # fissures fines
+    img = polylines(img, crack_paths(26, W, H, 330, rng, vertical=True, wander=0.2, branch=1.0), (28, 27, 28), 1, 0.8)
+    img = polylines(img, crack_paths(16, W, H, 130, rng, wander=0.35, branch=1.2), (30, 29, 30), 1, 0.7)
 
-    # nids de poule bien visibles : ovales de 0,3 a 0,9 m, fond sombre avec ombre en haut, gravats clairs en bas, rebord casse
-    for _ in range(10):
-        r = rng.uniform(0.15, 0.45) * mpx
-        cx, cy = rng.choice([0.7, 1.3, 2.2, 3.1, 3.9, 4.8, 5.6, 6.3]) * mpx, rng.uniform(0, H)
-        yy = ((np.arange(H) - cy + H / 2) % H) - H / 2
-        xx = np.arange(W) - cx
-        wob = 1.0 + 0.18 * np.sin(np.arctan2(yy[:, None], xx[None, :] + 1e-6) * 3 + rng.uniform(0, 6))
-        q = ((xx[None, :] / (r * 1.3)) ** 2 + (yy[:, None] / r) ** 2) * wob
-        hole = smooth(1.0 - q, 0, 0.18)
-        rim = np.clip(smooth(1.5 - q, 0, 0.25) - smooth(1.0 - q, 0, 0.1), 0, 1)
-        shade = np.clip(-yy[:, None] / (r + 1e-6), -1, 1)          # haut du trou plus sombre, bas plus clair (profondeur)
-        img = img * (1 - hole * (0.62 - 0.18 * shade))[..., None]
-        img = img + np.array([138, 124, 98.0])[None, None, :] * (0.22 * rim)[..., None]                       # rebord de bitume casse / sable
-        img = img + np.array([120, 110, 92.0])[None, None, :] * (0.20 * hole * np.clip(shade, 0, 1))[..., None]  # gravats au fond
-    # zones d'asphalte arrachees (plaques plus grandes, bord irregulier)
-    for _ in range(4):
-        r = rng.uniform(0.5, 1.1) * mpx
-        cx, cy = rng.uniform(0.5, 6.5) * mpx, rng.uniform(0, H)
-        yy = ((np.arange(H) - cy + H / 2) % H) - H / 2
-        xx = np.arange(W) - cx
-        q = (xx[None, :] / (r * 0.8)) ** 2 + (yy[:, None] / (r * 1.6)) ** 2 + 0.25 * noise(H, W, 18)
-        zone = smooth(1.0 - q, 0, 0.35)
-        gravel = ramp(fbm(H, W, 14, 3), [(0, (104, 92, 74)), (1, (150, 136, 108))])
-        img = lerp(img, gravel, 0.55 * zone[..., None])
+    # faiencage (bitume craquele en ecailles), surtout sur les traces de roues et les bords
+    edge, _ = voronoi(H, W, 2200, rng, warp=3.0)
+    zone = smooth(fbm(H, W, 7, 3, rng=rng), 0.56, 0.76) * np.clip(wheel + (d < 1.1) * 0.9, 0, 1)
+    cr = (1 - smooth(edge, 0.3, 2.2)) * zone
+    img = img * (1 - 0.55 * cr)[..., None]
+    height = height - 2.0 * cr
+
+    # rustines : bitume frais plus sombre, bords irreguliers legerement en relief
+    for _ in range(8):
+        q = blob(rng.uniform(0.8, 6.2) * mpx, rng.uniform(0, H), rng.uniform(0.35, 1.0) * mpx, rng.uniform(0.6, 2.2) * mpx, wob=0.3, p=8)
+        m = smooth(1.0 - q, -0.03, 0.03)
+        tar = (46 + 4.5 * fine)[..., None] * np.array([1.0, 0.99, 1.02])
+        img = lerp(img, tar, m * 0.82)
+        height = height + 1.2 * m
+
+    # nids de poule : forme irreguliere, fond de terre et de gravier, certains remplis d'eau
+    dirt = ramp(fbm(H, W, 30, 3, rng=rng), [(0, (98, 66, 46)), (0.5, (128, 92, 64)), (1, (164, 130, 96))])
+    stones = pebbles(dirt, int(W * H / 260), (0.8, 2.8), [(150, 132, 110), (112, 90, 72), (172, 156, 134)], rng=rng)
+    sky = ramp(fbm(H, W, 12, 3, rng=rng), [(0, (70, 66, 60)), (0.55, (112, 116, 118)), (1, (170, 184, 194))])
+    for i in range(14):
+        big = i < 4
+        r = rng.uniform(0.45, 0.7) if big else rng.uniform(0.18, 0.36)
+        cx = rng.choice([0.6, 1.3, 2.3, 3.0, 4.1, 4.9, 5.7, 6.4]) * mpx + rng.uniform(-20, 20)
+        cy = rng.uniform(0, H)
+        q = blob(cx, cy, r * mpx, r * mpx * rng.uniform(1.0, 1.7), rng.uniform(-0.6, 0.6), wob=0.55)
+        hole = smooth(1.0 - q, -0.04, 0.1)
+        crumble = np.clip(smooth(1.45 - q, 0, 0.4) - hole, 0, 1)
+        img = lerp(img, stones, hole * 0.95)
+        lip = np.clip(smooth(1.16 - q, 0, 0.1) - smooth(0.9 - q, 0, 0.1), 0, 1)
+        img = img * (1 - 0.35 * lip)[..., None]                                   # tranche sombre du bitume casse
+        img = img * (1 - 0.3 * crumble * smooth(noise(H, W, W / 9, rng), -0.3, 0.6))[..., None]
+        depth = 12.0 if big else 7.0
+        height = height * (1 - hole) - depth * smooth(1.0 - q, -0.05, 0.3)
+        if big and i % 2 == 0:
+            wet = smooth(0.74 - q, -0.02, 0.04)
+            img = lerp(img, sky, wet * 0.9)
+            height = height * (1 - wet) - depth * wet
 
     # lignes de rive delavees (la ligne centrale n'existe pas sur les routes nationales rurales)
-    wear = n01(noise(H, W, 11) + 0.8 * noise(H, W, W / 5))
+    wear = n01(noise(H, W, 11, rng) + 0.8 * noise(H, W, W / 5, rng))
     if edge_lines:
         line = np.clip(1 - np.abs(d - 0.62) / 0.085, 0, 1)
-        line = smooth(line, 0.0, 0.5) * np.clip((wear - 0.30) * 2.2, 0, 1) * (noise(H, W, W / 2.5) > -1.1)
-        img = lerp(img, np.array([226, 224, 212.0]) * (0.88 + 0.08 * fine[..., None]), line * 0.82)
+        line = smooth(line, 0.0, 0.5) * np.clip((wear - 0.30) * 2.2, 0, 1) * (noise(H, W, W / 2.5, rng) > -1.1) * (height > -2.5)
+        img = lerp(img, np.array([214, 210, 196.0]) * (0.9 + 0.07 * fine[..., None]), line * 0.82)
     if center_line:
         dash = ((v * 28.0) % 9.0 < 3.0).astype(float)
         cl = np.clip(1 - np.abs(u - 0.5) * 7.0 / 0.07, 0, 1) * dash * np.clip((wear - 0.3) * 2, 0, 1)
         img = lerp(img, np.array([230, 226, 200.0]), cl * 0.8)
 
-    # bord effrite : bitume casse irregulier, puis sable pousse par le vent / les roues
-    e_b = 0.16 + 0.12 * noise(H, W, 16) + 0.07 * noise(H, W, 60)
-    broken = smooth(e_b - d, -0.03, 0.05)
-    sand = ramp(fbm(H, W, 10, 3), [(0, (160, 140, 108)), (1, (206, 190, 154))]) * (0.9 + 0.12 * fine[..., None])
-    img = lerp(img, sand, broken)
-    drift = np.clip(1 - d / (0.55 + 0.55 * n01(noise(H, W, 9))), 0, 1) * n01(noise(H, W, 7), 0.4)
-    img = lerp(img, sand, drift * 0.55)
-    # petits cailloux de gravier sur le bord
-    edge_mask = (d < 0.55)
-    img = np.where(edge_mask[..., None] & (noise(H, W, W / 1.6) > 1.4)[..., None], img * 1.25 + 8, img)
-    return img
+    # bords casses : bitume en morceaux, puis laterite et sable pousses sur la chaussee
+    e_b = 0.20 + 0.13 * noise(H, W, 16, rng) + 0.06 * noise(H, W, 60, rng)
+    broken = smooth(e_b - d, -0.02, 0.03)
+    earth = ramp(fbm(H, W, 12, 3, rng=rng), [(0, (142, 90, 60)), (0.5, (170, 122, 86)), (1, (196, 162, 122))]) * (0.93 + 0.08 * fine[..., None])
+    img = lerp(img, earth, broken)
+    height = height - 4.0 * broken
+    drift = np.clip(1 - d / (0.5 + 0.7 * n01(noise(H, W, 9, rng))), 0, 1) * n01(noise(H, W, 7, rng), 0.4)
+    img = lerp(img, earth, drift * 0.6)
+
+    return relief(img, gaussian_filter(height, 0.7, mode="wrap"), 0.9)
 
 
 def route_secondaire(S, rng=RNG):
