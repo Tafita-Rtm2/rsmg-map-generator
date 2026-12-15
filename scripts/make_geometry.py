@@ -157,7 +157,7 @@ def main():
         """Rizieres en terrasses : sur les pentes dans les champs OSM, le sol devient une suite de PLATS (planches de riziere) separes
         par de petits talus. Contour = hauteur du terrain : les marches suivent naturellement les courbes de niveau."""
         far_ = d > 26.0
-        cand = np.flatnonzero(far_ & (np.abs(d) < w_max))
+        cand = np.flatnonzero(far_ & (np.abs(d) < min(w_max, 172.0)))
         if not len(cand):
             return h
         ins = shapely.contains_xy(U_farm, xr[cand], yr[cand])
@@ -169,19 +169,19 @@ def main():
         gy = (dem_h(xr[cand], yr[cand] + e) - dem_h(xr[cand], yr[cand] - e)) / (2 * e)
         sl = np.hypot(gx, gy)                                   # pente (m/m)
         deg = np.degrees(np.arctan(sl))
-        use = (deg > 3.5) & (deg < 30)
+        use = (deg > 3.0) & (deg < 20)
         if not use.any():
             return h
         c2 = cand[use]
-        tread = 11.0                                             # largeur moyenne d'une planche (m), vue a l'echelle du maillage
-        step = np.clip(sl[use] * tread, 0.7, 2.6)                # hauteur d'une marche
+        tread = 20.0                                             # largeur moyenne d'une planche (m), vue a l'echelle du maillage
+        step = np.clip(sl[use] * tread, 0.8, 2.4)                # hauteur d'une marche
         hh = dh[c2]
         u = hh / step
         fr = u - np.floor(u)
-        k = np.clip((fr - 0.72) / 0.28, 0, 1)                    # 72 % plat, 28 % talus
+        k = np.clip((fr - 0.62) / 0.38, 0, 1)                    # 62 % plat, 38 % talus (lisible avec le maillage)
         k = k * k * (3 - 2 * k)
         ht = step * (np.floor(u) + k)
-        wgt = np.clip((d[c2] - 26.0) / 18.0, 0, 1)               # fondu pres de la route
+        wgt = np.clip((d[c2] - 26.0) / 18.0, 0, 1) * np.clip((170.0 - d[c2]) / 30.0, 0, 1)              # fondu pres de la route
         h = h.copy()
         h[c2] = h[c2] + (ht - hh) * wgt
         return h
@@ -192,6 +192,9 @@ def main():
 
     w_max = max(W_MAX, a.corridor + 60)
     offs_pos = OFFS_POS + [o for o in (360, 430, 520, 610, 710, 820, 940, 1060) if o <= w_max + 90]
+    if TERR["on"]:      # terrasses : colonnes de relief tous les 7 m entre 20 et 170 m (sinon le maillage est trop grossier pour des marches)
+        offs_pos = [o for o in offs_pos if o < 20 or o > 170] + [float(o) for o in range(20, 171, 7)]
+        offs_pos = sorted(set(offs_pos))
     # collines lointaines : quelques colonnes de relief tres espacees (pas d'arbres, pas de collision) pour avoir un vrai horizon
     if a.far > offs_pos[-1] + 200:
         offs_pos += [o for o in (1300, 1650, 2050, 2500, 3000, 3600) if offs_pos[-1] < o <= a.far]
@@ -402,12 +405,10 @@ def main():
     cls = np.where(inside(U_resid, cx, cy), LA, cls)
     cls = np.where((slope > 24) & (slope <= 36), FO, cls)
     cls = np.where(inside(U_wood, cx, cy), FO, cls)
-    cls = np.where(inside(U_farm, cx, cy) & (slope < 14), PA, cls)
-    if TERR["on"]:
-        cls = np.where(inside(U_farm, cx, cy) & (slope >= 14) & (slope <= 55) & (offc > 26), LA, cls)   # talus de terrasse : terre rouge
+    cls = np.where(inside(U_farm, cx, cy) & (slope < (30 if TERR["on"] else 14)), PA, cls)   # terrasses : planches ET petits talus restent verts
     cls = np.where(inside(U_rock, cx, cy) | (slope > 36), RO, cls)
     if TERR["on"]:
-        cls = np.where(inside(U_farm, cx, cy) & (slope >= 14) & (slope <= 60) & (offc > 26) & ~inside(U_rock, cx, cy), LA, cls)
+        cls = np.where(inside(U_farm, cx, cy) & (slope >= 30) & (slope <= 60) & (offc > 26) & ~inside(U_rock, cx, cy), LA, cls)   # vrais talus raides : terre rouge
     cls = np.where((offc > w_max) & (cls == RO) & ~inside(U_rock, cx, cy), np.where(slope > 30, FO, GR), cls)      # collines lointaines : vert / foret, pas de facettes grises
     zc_ = (Z[:-1, :-1] + Z[1:, :-1] + Z[1:, 1:] + Z[:-1, 1:]) / 4
     _, qi_ = tree.query(np.column_stack([cx.ravel(), cy.ravel()]))
