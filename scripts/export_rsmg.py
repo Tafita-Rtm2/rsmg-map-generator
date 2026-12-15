@@ -26,9 +26,18 @@ KEY = {"grass": "herbe", "laterite": "laterite", "rock": "roche", "forest": "sol
        "mud": "boue", "water": "eau", "shoulder": "bord", "road_main": "route", "road_minor": "route_sec",
        "track": "piste", "wall_white": "mur_blanc", "wall_ochre": "mur_ocre", "wall_pink": "mur_rose",
        "wall_brick": "mur_brique", "wall_green": "mur_vert", "roof_tile": "toit_tuile", "roof_tin": "toit_tole"}
-TEXSIZE = {"road_main": (768, 3072), "wall_white": (512, 512), "wall_ochre": (512, 512), "wall_pink": (512, 512),
+# Profils de qualite (memoire GPU des textures, ce qui limite les telephones Android) : TEX_QUALITY = low | medium | high
+QUALITY = os.environ.get("TEX_QUALITY", "medium").lower()
+import texture_tiers as _tt
+_G = _tt.TIER_GROUND
+GSIZE = _G.get(QUALITY, _G["medium"])
+TIERS = [t for t in os.environ.get("TEX_TIERS", "low,medium,high").split(",") if t.strip()]
+ROAD_SIZE = _tt.TIER_ROAD.get(QUALITY, (1024, 4096))
+TEXSIZE = {"road_main": ROAD_SIZE, "wall_white": (512, 512), "wall_ochre": (512, 512), "wall_pink": (512, 512),
            "wall_brick": (512, 512), "wall_green": (512, 512), "roof_tile": (512, 512), "roof_tin": (512, 512),
            "road_minor": (512, 512), "track": (512, 512), "cable": (16, 16), "ligne": (16, 16), "water_surface": (256, 256), "pole": (512, 512), "beton": (512, 512), "bois": (512, 512), "trottoir": (512, 512)}
+for _k, _v in GSIZE.items():
+    TEXSIZE[_k] = (_v, _v)
 GROUND = {"grass", "laterite", "rock", "forest", "paddy", "mud", "shoulder", "falaise", "water"}
 # Collision au sol seulement dans un couloir autour de la route (m de chaque cote). Au-dela, le relief reste VISIBLE (objets _fake_decor)
 # mais sans collision : le jeu n'indexe plus les millions de triangles de sol inutiles (memoire, chargement). 0 = tout le sol (ancien comportement).
@@ -378,6 +387,7 @@ def main():
         print("verification des routes impossible :", _e, flush=True)
 
     # textures (PNG, tailles raisonnables pour un telephone)
+    _tex_mem = [0.0]
     for mat, key in sorted(used_mats):
         src = f"{W}/tex/{mat}.jpg"
         if not os.path.exists(src):
@@ -389,6 +399,13 @@ def main():
         else:
             im = im.resize(TEXSIZE.get(mat, (1024, 1024) if mat in GROUND else (512, 512)), Image.LANCZOS)
         im.save(f"{base}/{name}/textures/{key}.png", optimize=True)
+        _tex_mem[0] += im.size[0] * im.size[1] * 4 * 4 / 3 / 1048576.0       # RGBA + mipmaps
+
+    if TIERS:
+        man = _tt.write_tiers(W, f"{base}/{name}", used_mats, None, QUALITY, TIERS, GROUND, 512)
+        for t_, v_ in man["tiers"].items():
+            print(f"[palier {t_}] dossier {v_['dir']} : ~{v_['gpu_mb_estimate']} Mo GPU", flush=True)
+    print(f"[qualite {QUALITY}] memoire textures estimee en GPU : {_tex_mem[0]:.0f} Mo" + ("  (>250 Mo : lourd pour les petits telephones, utiliser quality=low)" if _tex_mem[0] > 250 else ""), flush=True)
 
     # apercu : vue du dessus de la route et des arrets
     pv = Image.new("RGB", (256, 256), (15, 23, 41))

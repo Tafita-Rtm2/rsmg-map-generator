@@ -8,6 +8,7 @@
 - laterite / falaise : sol rouge avec cailloux, falaise de deblai erodee (ravines verticales)
 - murs, toits (tole rouillee, tuiles), brique, beton, bois ...
 Toutes les textures se raccordent sans couture (tileable)."""
+import gc
 import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
@@ -421,12 +422,16 @@ def route(W=768, H=3072, rng=RNG, edge_lines=True, center_line=False):
 
     # gravillons (granulats de l'enrobe)
     pal = [(128, 122, 114), (96, 92, 90), (150, 140, 124), (58, 56, 58)]
-    img = pebbles(img, int(W * H / 260), (0.7, 2.0), pal, rng=rng, shadow=0.6)
-
+    
     # fissures fines
     img = polylines(img, crack_paths(26, W, H, 330, rng, vertical=True, wander=0.2, branch=1.0), (28, 27, 28), 1, 0.8)
     img = polylines(img, crack_paths(16, W, H, 130, rng, wander=0.35, branch=1.2), (30, 29, 30), 1, 0.7)
 
+    # joints de colmatage au bitume (lignes sombres longitudinales ondulees) + gravillons visibles
+    for _ in range(3):
+        cx0 = rng.uniform(0.9, 6.1) * mpx
+        path = [(cx0 + 5 * mpx * 0.02 * np.sin(yv / 90.0 + cx0) + 3 * np.sin(yv / 21.0), yv) for yv in np.arange(0, H, 6)]
+        img = polylines(img, [path], (22, 22, 24), 2, 0.55)
     # faiencage (bitume craquele en ecailles), surtout sur les traces de roues et les bords
     edge, _ = voronoi(H, W, 2200, rng, warp=3.0)
     zone = smooth(fbm(H, W, 7, 3, rng=rng), 0.56, 0.76) * np.clip(wheel + (d < 1.1) * 0.9, 0, 1)
@@ -489,7 +494,14 @@ def route(W=768, H=3072, rng=RNG, edge_lines=True, center_line=False):
     drift = np.clip(1 - d / (0.5 + 0.7 * n01(noise(H, W, 9, rng))), 0, 1) * n01(noise(H, W, 7, rng), 0.4)
     img = lerp(img, earth, drift * 0.6)
 
-    return relief(img, gaussian_filter(height, 0.7, mode="wrap"), 0.9)
+    dust_r = smooth(fbm(H, W, 6, 3, rng=rng), 0.60, 0.82) * 0.25 * (1 - wheel)[..., None].squeeze() if False else 0
+    out = relief(img, gaussian_filter(height, 0.7, mode="wrap"), 1.1)
+    # poussiere claire qui s'accumule hors des traces de roues
+    dm = smooth(fbm(H, W, 12, 3, rng=rng), 0.60, 0.84) * 0.16 * (1 - np.clip(wheel, 0, 1))
+    out = lerp(out, np.array([156, 146, 130.0]) * (0.9 + 0.1 * fine[..., None]), dm)
+    # grain : micro contraste de l'enrobe
+    out = out * (1 + 0.07 * noise(H, W, W / 1.8, rng))[..., None]
+    return out
 
 
 def route_secondaire(S, rng=RNG):
@@ -666,28 +678,196 @@ def trottoir(S, rng=RNG):
 
 
 # ----------------------------------------------------------------------------- orchestration
+# ----------------------------------------------------------------------------- v3 : rendu ultra realiste
+def shade(img, height, k=1.0, ao=1.0, sun=(-0.55, -0.60, 0.58), gain=1.0):
+    """Eclairage cuit : lumiere directionnelle + occlusion ambiante a 2 echelles + cavites. height en pixels."""
+    gx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * 0.5 * k
+    gy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * 0.5 * k
+    lit = (-gx * sun[0] - gy * sun[1] + sun[2]) / np.sqrt(gx ** 2 + gy ** 2 + 1)
+    d = np.clip(1 + 1.1 * gain * (lit - sun[2]), 0.32, 1.65)
+    a1 = height - gaussian_filter(height, 2.5, mode="wrap")
+    a2 = height - gaussian_filter(height, 10, mode="wrap")
+    occ = np.clip(1 + ao * (0.10 * a1 + 0.035 * a2), 0.40, 1.2)
+    return img * (d * occ)[..., None]
+
+
+def tufts(arr, n_clumps, per, length, colfn, rng, hscale=1.0, spread=6.0, width=1, tip=1.18, root=0.55, bend_s=0.55):
+    """Touffes d'herbe vues de dessus : brins courbes qui rayonnent depuis un centre, base sombre -> pointe claire."""
+    h, w = arr.shape[:2]
+    lay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    cxs = rng.uniform(0, w, n_clumps)
+    cys = rng.uniform(0, h, n_clumps)
+    N = n_clumps * per
+    ox = rng.normal(0, spread * hscale, N)
+    oy = rng.normal(0, spread * hscale, N)
+    cid = np.repeat(np.arange(n_clumps), per)
+    x0 = cxs[cid] + ox
+    y0 = cys[cid] + oy
+    ang = rng.uniform(0, 2 * np.pi, N)
+    L = rng.uniform(length[0], length[1], N) * hscale
+    bend = rng.normal(0, bend_s, N)
+    cols = np.clip(colfn(x0.astype(int) % w, y0.astype(int) % h), 0, 255)
+    for i in range(N):
+        pts = [(x0[i], y0[i])]
+        a = ang[i]
+        for s in (1, 2, 3):
+            a += bend[i] / 3
+            px, py = pts[-1]
+            pts.append((px + np.cos(a) * L[i] / 3, py + np.sin(a) * L[i] / 3))
+        c = cols[i]
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        for ox_, oy_ in _offsets(min(xs), min(ys), max(xs), max(ys), w, h):
+            for j, f in enumerate((root, 0.85, 1.0)):
+                cc = np.clip(c * f * (tip if j == 2 else 1.0), 0, 255).astype(int)
+                d.line([pts[j][0] + ox_, pts[j][1] + oy_, pts[j + 1][0] + ox_, pts[j + 1][1] + oy_],
+                       fill=(int(cc[0]), int(cc[1]), int(cc[2]), 255), width=width)
+    return np.array(Image.alpha_composite(to_img(arr).convert("RGBA"), lay).convert("RGB"), float)
+
+
+def gravel2(h, w, n, rng, pal, sand, warp=1.0, hmax=7.0, dust=0.28):
+    """Gravier photo-realiste : cailloux arrondis (profil de dome), grain interne, poussiere, joints de sable ombres."""
+    cs = np.sqrt(h * w / n)
+    wz = warp * cs / 3
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    # forme irreguliere : double deformation
+    q = np.column_stack([((xx + wz * noise(h, w, w / 18, rng) + 0.5 * wz * noise(h, w, w / 6, rng)) % w).ravel(),
+                         ((yy + wz * noise(h, w, w / 18, rng) + 0.5 * wz * noise(h, w, w / 6, rng)) % h).ravel()])
+    pts = rng.uniform(0, 1, (n, 2)) * (w, h)
+    q[q >= (w, h)] = 0
+    dd, ii = cKDTree(pts, boxsize=(w, h)).query(q, k=2)
+    edge = (dd[:, 1] - dd[:, 0]).reshape(h, w)
+    cid = ii[:, 0].reshape(h, w)
+    t = np.clip(edge / (0.95 * cs), 0, 1)
+    prof = 1 - (1 - t) ** 2.4
+    per = rng.uniform(0.55, 1.0, n)[cid]
+    height = hmax * prof * per
+    pal = np.array(pal, float)
+    base = pal[rng.integers(len(pal), size=n)] * rng.uniform(0.8, 1.15, (n, 1))
+    col = base[cid]
+    grain = fbm(h, w, w / 3, 2, rng=rng)
+    spec = noise(h, w, w / 1.6, rng)
+    col = col * (0.82 + 0.34 * grain)[..., None] * (1 + 0.10 * spec)[..., None]
+    col = col * (0.88 + 0.22 * prof)[..., None]                                       # sommet plus clair
+    dust_m = np.clip(dust + 0.35 * fbm(h, w, 9, 3, rng=rng) - 0.18, 0, 0.7) * (1 - 0.6 * prof)
+    col = lerp(col, sand, dust_m)                                                     # poussiere sur les cailloux
+    gap = lerp(sand * 0.6, sand * 0.42, fbm(h, w, 20, 2, rng=rng))
+    col = lerp(gap, col, smooth(t, 0.0, 0.22))
+    return col, height
+
+
+def bord(S, rng=RNG):
+    """Accotement ultra realiste : sable tasse, gravier roule, gros cailloux, poussiere, traces de passage, herbe seche."""
+    k = S / 1024.0
+    sand = ramp(fbm(S, S, 4, 4, rng=rng), [(0, (150, 128, 98)), (0.5, (184, 162, 126)), (1, (212, 194, 156))])
+    sand = sand * (0.88 + 0.24 * fbm(S, S, 70, 3, rng=rng))[..., None] * (1 + 0.06 * noise(S, S, S / 2.0, rng))[..., None]
+    pal = [(150, 138, 122), (180, 162, 136), (118, 106, 92), (198, 180, 150), (164, 124, 94), (210, 198, 176), (96, 88, 80), (140, 122, 98)]
+    g1, h1 = gravel2(S, S, int(S * S / 70 / k / k), rng, pal, sand, warp=0.3, hmax=4.5)
+    g2, h2 = gravel2(S, S, int(S * S / 460 / k / k), rng, pal, sand, warp=0.4, hmax=8.0)
+    m_fine = smooth(fbm(S, S, 5, 4, rng=rng), 0.40, 0.62)
+    m_big = smooth(fbm(S, S, 9, 3, rng=rng), 0.62, 0.76) * 0.9
+    sh = 0.9 + 0.4 * noise(S, S, S / 2.5, rng)
+    height_sand = 1.2 * fbm(S, S, 25, 3, rng=rng) + 0.8 * noise(S, S, S / 2.2, rng) * 0.3
+    img = lerp(sand, g1, m_fine)
+    height = height_sand * (1 - m_fine) + h1 * m_fine
+    img = lerp(img, g2, m_big)
+    height = height * (1 - m_big) + h2 * m_big
+    img = shade(img, height * k, 1.0, ao=1.0, gain=0.85)
+    tr = smooth(fbm(S, S, 3, 2, rng=rng), 0.45, 0.75)
+    img = img * (0.93 + 0.1 * tr)[..., None]                                          # traces de passage (compactage)
+
+    def col(x, y):
+        return np.array([154, 140, 86]) * rng.uniform(0.65, 1.25, (len(x), 1))
+    img = tufts(img, int(S * S / 90000), 7, (14, 30), col, rng, k, spread=8, tip=1.1, root=0.5)  # quelques brins secs
+    return img
+
+
+def herbe(S, rng=RNG):
+    """Savane malgache ultra realiste : touffes rayonnantes (3 couches), sous-bois sombre, paille, terre, ombrage cuit."""
+    k = S / 1024.0
+    m = fbm(S, S, 2.5, 4, rng=rng)
+    m2 = fbm(S, S, 8, 4, rng=rng)
+    m3 = fbm(S, S, 24, 3, rng=rng)
+    base = ramp(m, [(0.0, (44, 58, 26)), (0.35, (78, 90, 40)), (0.65, (122, 116, 58)), (1.0, (170, 150, 84))])
+    soil = smooth(m2 + 0.2 * (m3 - 0.5), 0.70, 0.86) * 0.6
+    base = lerp(base, ramp(m3, [(0, (96, 62, 40)), (1, (146, 98, 62))]), soil)
+    base = base * (0.74 + 0.5 * fbm(S, S, 50, 3, rng=rng))[..., None]
+    mean = base.copy()
+
+    def mk(light, var, straw=0.14, dark=0.10):
+        def col(x, y):
+            c = mean[y, x] * light * rng.uniform(1 - var, 1 + var, (len(x), 1))
+            r = rng.random(len(x))[:, None]
+            c = np.where(r < straw, np.array([196, 172, 104]) * rng.uniform(0.78, 1.05, (len(x), 1)), c)
+            c = np.where(r > 1 - dark, np.array([54, 76, 30]) * rng.uniform(0.8, 1.25, (len(x), 1)), c)
+            return c
+        return col
+
+    img = base * 0.62                                                                      # sous-couche dans l'ombre
+    img = tufts(img, int(S * S / 900), 30, (5, 14), mk(0.55, 0.25, 0.08, 0.2), rng, k, spread=9, tip=1.0, root=0.7, bend_s=0.9)
+    img = tufts(img, int(S * S / 1300), 28, (9, 24), mk(0.9, 0.25), rng, k, spread=10, tip=1.1, root=0.6, bend_s=0.7, width=2)
+    img = tufts(img, int(S * S / 3000), 22, (14, 34), mk(1.05, 0.22, 0.2, 0.06), rng, k, spread=12, tip=1.15, root=0.55, bend_s=0.5, width=2)
+    # ombrage entre touffes (grandes touffes => volume)
+    tuft_h = fbm(S, S, 70, 3, rng=rng)
+    img = img * (0.86 + 0.28 * tuft_h)[..., None]
+    img = img * (0.92 + 0.16 * fbm(S, S, 5, 3, rng=rng))[..., None]
+    return img
+
+
+def laterite(S, rng=RNG):
+    """Terre rouge ultra realiste : mottes, craquelures de secheresse, rigoles, cailloux de laterite, poussiere, ombrage cuit."""
+    k = S / 1024.0
+    t = fbm(S, S, 3, 5, rng=rng)
+    base = ramp(t, [(0, (112, 48, 30)), (0.35, (146, 66, 38)), (0.7, (176, 88, 48)), (1, (200, 118, 70))])
+    base = base * (0.9 + 0.2 * fbm(S, S, 90, 2, rng=rng))[..., None]
+    h = 3.2 * noise(S, S, 12, rng) + 1.8 * noise(S, S, 40, rng) + 1.0 * noise(S, S, 130, rng) + 0.5 * noise(S, S, S / 2.2, rng)
+    # craquelures de terre seche (polygones)
+    edge, _ = voronoi(S, S, int(S * S / 9000), rng, warp=6 * k)
+    cr = (1 - smooth(edge, 0.5, 3.5 * k)) * smooth(fbm(S, S, 6, 3, rng=rng), 0.35, 0.6)
+    h = h - 3.5 * cr
+    base = base * (1 - 0.22 * cr)[..., None]
+    # cailloux de laterite (gravier fin + gros blocs epars)
+    pal = [(168, 110, 78), (132, 78, 56), (190, 140, 104), (104, 58, 42), (150, 96, 66)]
+    g, gh = gravel2(S, S, int(S * S / 400 / k / k), rng, pal, np.array([176, 100, 60.0]), warp=0.35, hmax=7.0, dust=0.35)
+    gm = smooth(fbm(S, S, 8, 3, rng=rng), 0.58, 0.72) * 0.8
+    base = lerp(base, g, gm)
+    h = h * (1 - gm) + gh * gm
+    img = shade(base, h * k, 1.0, ao=1.0, gain=0.95)
+    dust = smooth(fbm(S, S, 14, 3, rng=rng), 0.62, 0.85) * 0.28
+    img = lerp(img, np.array([204, 140, 96.0]), dust)
+
+    def col(x, y):
+        return np.array([150, 134, 70]) * rng.uniform(0.7, 1.25, (len(x), 1))
+    return tufts(img, int(S * S / 70000), 6, (10, 22), col, rng, k, spread=7, tip=1.1, root=0.5)
+
+
 def build(OUT, SIZE=1024, edge_lines=None, rng=None):
     rng = rng or RNG
     if edge_lines is None:
         edge_lines = os.environ.get("ROAD_EDGE_LINES", "1") != "0"
     center = os.environ.get("ROAD_CENTER_LINE", "0") == "1"
     os.makedirs(OUT, exist_ok=True)
+    big = SIZE                                  # textures maitres (jusqu'en 4K) : herbe, bord de route, terre rouge
+    mid = min(SIZE, 2048)                       # les autres sols : 2K au maximum (memoire du serveur de generation)
     jobs = [
-        ("grass", lambda: herbe(SIZE, rng)),
-        ("shoulder", lambda: bord(SIZE, rng)),
-        ("laterite", lambda: laterite(SIZE, rng)),
-        ("falaise", lambda: falaise(SIZE, rng)),
-        ("forest", lambda: sol_foret(SIZE, rng)),
-        ("paddy", lambda: riziere(SIZE, rng)),
-        ("mud", lambda: boue(SIZE, rng)),
-        ("rock", lambda: roche(SIZE, rng)),
+        ("grass", lambda: herbe(big, rng)),
+        ("shoulder", lambda: bord(big, rng)),
+        ("laterite", lambda: laterite(big, rng)),
+        ("falaise", lambda: falaise(mid, rng)),
+        ("forest", lambda: sol_foret(mid, rng)),
+        ("paddy", lambda: riziere(mid, rng)),
+        ("mud", lambda: boue(mid, rng)),
+        ("rock", lambda: roche(mid, rng)),
         ("water", lambda: eau(512, rng)),
         ("water_surface", lambda: eau(256, rng)),
     ]
     for name, fn in jobs:
-        save(OUT, name, fn(), 90)
+        save(OUT, name, fn(), 94)
+        gc.collect()
         print(f"[texlib] {name}", flush=True)
-    save(OUT, "road_main", route(768, 3072, rng, edge_lines, center), 90)
+    rw_, rh_ = (1024, 4096) if SIZE >= 2048 else (768, 3072)      # route : 1024x4096 max (4096x... depasse la memoire du serveur)
+    save(OUT, "road_main", route(rw_, rh_, rng, edge_lines, center), 94)
     print("[texlib] road_main", flush=True)
     save(OUT, "road_minor", route_secondaire(512, rng), 88)
     save(OUT, "track", piste(512, rng), 88)

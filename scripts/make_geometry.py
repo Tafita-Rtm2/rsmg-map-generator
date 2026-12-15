@@ -22,7 +22,10 @@ ROAD_HALF = 4.2     # demi-largeur de chaussee (8,4 m : RN1/RN2/RN7 reelles, deu
 SHOULDER = 5.1      # fin de l'accotement (bord etroit, ~0,9 m)
 W_MAX = 300.0       # demi-largeur du relief genere
 OFFS_POS = [ROAD_HALF, ROAD_HALF + 0.3, SHOULDER, 6.4, 7.8, 9.3, 11, 15, 20, 27, 36, 48, 62, 80, 102, 130, 165, 210, 260, 300]
-TEXM = {"grass": 8, "laterite": 6, "rock": 8, "forest": 7, "paddy": 6, "mud": 5, "water": 10, "shoulder": 3, "falaise": 9}
+# metres par repetition de texture : plus petit = plus de pixels par metre = sol plus net de pres (ex-valeurs : 8, 6, 8, 7, 6, 5, 10, 3, 9).
+# TILE_SCALE (env, defaut 1.0) les multiplie ; 1.6 redonne a peu pres l'ancien rendu.
+_TS = float(os.environ.get("TILE_SCALE", "1.0"))
+TEXM = {k: v * _TS for k, v in {"grass": 4.5, "laterite": 3.5, "rock": 4.5, "forest": 4.0, "paddy": 3.5, "mud": 3.0, "water": 10, "shoulder": 2.4, "falaise": 5.0}.items()}
 KIND = {"road_main": "GND", "road_minor": "GND", "track": "GND"}
 for _m in TEXM:
     KIND[_m] = "GND"

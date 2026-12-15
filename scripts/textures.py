@@ -348,6 +348,11 @@ def main():
         bark("bark", (88, 70, 56), (120, 100, 80))
         bark("bark_light", (190, 180, 165), (150, 140, 125))
         user_assets()
+        try:
+            import photo_tex
+            photo_tex.apply(OUT, SIZE)          # vraies photos CC0 (ambientCG) + relief cuit ; sinon procedural
+        except Exception as e:  # noqa
+            print("[photo] ignore :", e, flush=True)
         print("textures pretes :", len(os.listdir(OUT)), "fichiers", flush=True)
         return
     ground("grass", (86, 98, 52), (128, 120, 70))
