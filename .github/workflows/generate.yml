@@ -21,6 +21,13 @@ on:
       grass:
         description: "Densite d'herbe (1 = dense, 0.5 = moitie, 2 = tres dense)"
         default: "1.0"
+      master_4k:
+        description: "Creer les textures maitres en 4K (herbe, bord, terre) : permet un palier ultra et un meilleur rendu des paliers inferieurs (+5 min)"
+        type: boolean
+        default: true
+      quality:
+        description: "Qualite : low (vieux telephones 2-3 Go), medium (recommande, la plupart des Android), high (telephones puissants, textures 2048)"
+        default: "medium"
       collision_m:
         description: "Collision au sol : distance de chaque cote de la route (m). Au-dela le relief reste visible mais sans collision (moins de memoire, ideal 2-4 Go). 0 = tout le sol"
         default: "60"
@@ -67,13 +74,15 @@ jobs:
           python scripts/fetch_osm_dem.py --road "${{ inputs.road }}" --km-from "${{ inputs.km_from }}" --km-to "${{ inputs.km_to }}" --corridor "${{ inputs.corridor }}" $EXTRA --out work 2>&1 | tee -a run.log
 
       - name: Textures
-        run: python scripts/textures.py work/tex 1024 2>&1 | tee -a run.log
+        run: |
+          if [ "${{ inputs.master_4k }}" = "true" ]; then TS=4096; elif [ "${{ inputs.quality }}" = "low" ]; then TS=1024; else TS=2048; fi
+          python scripts/textures.py work/tex $TS 2>&1 | tee -a run.log
 
       - name: Geometry (terrain, road, houses, villages, equipment, vegetation)
         run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" 2>&1 | tee -a run.log
 
       - name: Export RSMG (native game format, single zip)
-        run: COLLISION_M="${{ inputs.collision_m }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log
+        run: TEX_TIERS="low,medium,high$([ "${{ inputs.master_4k }}" = "true" ] && echo ,ultra)" TEX_QUALITY="${{ inputs.quality }}" COLLISION_M="${{ inputs.collision_m }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log
 
       - name: Cache Blender
         if: inputs.blender
