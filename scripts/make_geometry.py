@@ -31,7 +31,7 @@ TEXM = {k: v * _TS for k, v in {"grass": 4.5, "laterite": 3.5, "rock": 4.5, "for
 KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND"}
 for _m in TEXM:
     KIND[_m] = "GND"
-KIND.update({"trottoir": "GND", "beton": "SOLID", "pole": "SOLID", "borne": "SOLID", "fuel": "SOLID", "brique": "SOLID"})
+KIND.update({"sac_charbon_rose": "SOLID", "sac_charbon_rouge": "SOLID", "sac_charbon_gris": "SOLID", "paille_sac": "DETAIL", "charbon_bois": "DETAIL", "trottoir": "GND", "beton": "SOLID", "pole": "SOLID", "borne": "SOLID", "fuel": "SOLID", "brique": "SOLID"})
 SH, GR, LA, RO, FO, PA, MU, WA, CL = range(9)
 CLS = {SH: "shoulder", GR: "grass", LA: "laterite", RO: "rock", FO: "forest", PA: "paddy", MU: "mud", WA: "water", CL: "falaise"}
 
