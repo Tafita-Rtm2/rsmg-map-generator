@@ -350,6 +350,8 @@ def main():
         bark("bark_light", (190, 180, 165), (150, 140, 125))
         user_assets()
         tex_houses.build(OUT)
+        import tex_sacks
+        tex_sacks.build(OUT)
         try:
             import photo_tex
             photo_tex.apply(OUT, SIZE)          # vraies photos CC0 (ambientCG) + relief cuit ; sinon procedural
@@ -398,6 +400,8 @@ def main():
         far(f"{k}", k)
     user_assets()
     tex_houses.build(OUT)
+    import tex_sacks
+    tex_sacks.build(OUT)
     print("textures pretes :", len(os.listdir(OUT)), "fichiers", flush=True)
 
 

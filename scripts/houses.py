@@ -20,8 +20,11 @@ import extras as ex3d
 
 TW = 2.4                     # metres par repetition des textures de mur et de toit
 FH = 2.8                     # hauteur d'un etage (m)
-WALL_MATS = ["wall_brick", "wall_terre", "wall_white", "wall_ochre", "wall_pink", "wall_green"]
-ROOF_MATS = ["roof_tile", "roof_tile_grey", "roof_tin", "roof_tin_rust", "roof_thatch"]   # les 4 premiers : tirage normal ; le chaume est tire a part
+WALL_MATS = ["wall_brick", "wall_terre", "wall_white", "wall_ochre", "wall_pink", "wall_green",
+             "wall_blue", "wall_yellow", "wall_parpaing", "wall_wood", "wall_bamboo"]
+ROOF_MATS = ["roof_tile", "roof_tile_grey", "roof_tin", "roof_tin_rust", "roof_thatch", "roof_tin_red", "roof_tin_green", "roof_tin_blue", "roof_leaf"]
+TIN_PAINTED = ["roof_tin_red", "roof_tin_green", "roof_tin_blue"]
+PLASTERS = ["wall_white", "wall_ochre", "wall_pink", "wall_yellow", "wall_blue", "wall_green"]
 TRIM_MATS = ["trim_gris", "trim_jaune", "trim_blanc", "trim_brique"]
 OPENINGS = "ouvertures"      # atlas 4 x 4 : fenetres (ligne 0), portes-fenetres (1), portes (2), divers (3)
 NEW_MATS = WALL_MATS + ROOF_MATS + TRIM_MATS + [OPENINGS, "bois"]
@@ -90,30 +93,36 @@ def levels_of(tags, area, kind, highland, rng):
 def style_of(tags, kind, highland, rng):
     """(mur, toit, chainage) d'apres les tags OSM quand ils existent, sinon d'apres la region."""
     pick = lambda names, p: str(rng.choice(names, p=np.array(p) / np.sum(p)))
-    if highland:
-        wall = pick(WALL_MATS, [40, 17, 15, 14, 9, 5])
-        roof = pick(ROOF_MATS[:4], [42, 14, 30, 14])
-    else:
-        wall = pick(WALL_MATS, [16, 12, 30, 20, 12, 10])
-        roof = pick(ROOF_MATS[:4], [14, 6, 52, 28])
+    if highland:                       # Hautes Terres : brique et terre dominent, beaucoup de couleurs de crepi, parpaing brut
+        wall = pick(WALL_MATS, [30, 14, 10, 10, 6, 4, 5, 7, 12, 1, 0])
+        roof = pick(ROOF_MATS[:4] + TIN_PAINTED, [34, 10, 22, 12, 8, 7, 7])
+    else:                              # cote : crepi colore, bois et bambou sur pilotis, toles peintes
+        wall = pick(WALL_MATS, [8, 6, 14, 10, 8, 8, 10, 8, 10, 10, 8])
+        roof = pick(ROOF_MATS[:4] + TIN_PAINTED, [8, 3, 26, 16, 15, 12, 12])
+    if wall == "wall_bamboo":
+        roof = "roof_leaf" if rng.random() < 0.8 else roof
+    elif wall == "wall_wood" and rng.random() < 0.3:
+        roof = "roof_leaf"
     if kind in ("church", "school"):
         wall = "wall_brick" if (kind == "church" and rng.random() < 0.6) else ("wall_ochre" if kind == "school" else "wall_white")
     if kind == "hangar":
         wall, roof = "wall_white", pick(["roof_tin", "roof_tin_rust"], [6, 4])
     if kind == "hut":
-        wall = pick(["wall_terre", "wall_brick", "wall_white"], [5, 3, 2])
-        roof = pick(["roof_tin", "roof_tin_rust"], [4, 6])
+        wall = pick(["wall_terre", "wall_brick", "wall_white", "wall_wood", "wall_bamboo", "wall_parpaing"], [5, 3, 2, 2, 2, 2] if highland else [2, 1, 2, 4, 4, 2])
+        roof = pick(["roof_tin", "roof_tin_rust"] + TIN_PAINTED, [4, 6, 2, 2, 2])
+        if wall == "wall_bamboo":
+            roof = "roof_leaf"
     if kind in ("house", "hut") and (wall == "wall_terre" or kind == "hut"):          # maisons en terre : toit de chaume (Hautes Terres surtout)
         if rng.random() < (0.62 if highland else 0.30):
             roof = "roof_thatch"
     mat = str(tags.get("building:material", tags.get("material", ""))).lower()
     wall = {"brick": "wall_brick", "mud": "wall_terre", "earth": "wall_terre", "adobe": "wall_terre",
-            "concrete": "wall_white", "cement_block": "wall_white", "plaster": "wall_ochre"}.get(mat, wall)
+            "concrete": "wall_white", "cement_block": "wall_parpaing", "plaster": "wall_ochre", "wood": "wall_wood", "bamboo": "wall_bamboo"}.get(mat, wall)
     rm = str(tags.get("roof:material", "")).lower()
     roof = {"roof_tiles": "roof_tile", "tile": "roof_tile", "slate": "roof_tile_grey", "metal": "roof_tin",
             "metal_sheet": "roof_tin", "tin": "roof_tin", "corrugated_iron": "roof_tin_rust", "thatch": "roof_thatch", "reed": "roof_thatch",
-            "grass": "roof_thatch", "straw": "roof_thatch", "leaves": "roof_thatch"}.get(rm, roof)
-    if wall in ("wall_brick", "wall_terre"):
+            "grass": "roof_thatch", "straw": "roof_thatch", "leaves": "roof_leaf", "palm": "roof_leaf"}.get(rm, roof)
+    if wall in ("wall_brick", "wall_terre", "wall_parpaing", "wall_wood", "wall_bamboo"):
         trim = pick(TRIM_MATS, [45, 25, 30, 0])
     else:
         trim = pick(TRIM_MATS, [25, 12, 13, 50])
@@ -247,6 +256,77 @@ class Maker:
         if under:                                   # dessous de l'avancee, visible depuis la rue
             self.tri("bois#d", P - [0, 0, 0.04], uv, -np.asarray(out, float))
 
+    def stilts(self, poly, rings, front_hint, z0, bottom, stilt, ax):
+        """Pilotis en bois, plancher, escalier : maison sur pilotis."""
+        outer = rings[0]
+        for ring in rings:
+            for p0, p1 in zip(ring, np.roll(ring, -1, axis=0)):
+                ln = float(np.linalg.norm(p1 - p0))
+                nseg = max(1, int(math.ceil(ln / 2.3)))
+                for k in range(nseg):
+                    p = p0 + (p1 - p0) * k / nseg
+                    gz = float(self.terrain_h(p[0], p[1]))
+                    self.box("bois", p, min(gz, bottom + 0.3) - 0.2, 0.0, 0.07, 0.07, z0 - min(gz, bottom + 0.3) + 0.1)
+        rr = poly.minimum_rotated_rectangle
+        if rr.geom_type == "Polygon":
+            c = np.array(rr.exterior.coords)[:4]
+            e1, e2 = c[1] - c[0], c[2] - c[1]
+            ang = math.atan2(e1[1], e1[0])
+            ha, hb = float(np.linalg.norm(e1)) / 2, float(np.linalg.norm(e2)) / 2
+            ctr = c.mean(0)
+            self.box("bois", ctr, z0 - 0.16, ang, ha + 0.12, hb + 0.12, 0.16, bottom=True)        # plancher
+        # escalier de 4 marches vers la route
+        best, bn = None, -1e9
+        for p0, p1 in zip(outer, np.roll(outer, -1, axis=0)):
+            t = p1 - p0
+            ln = float(np.linalg.norm(t))
+            if ln < 1.2:
+                continue
+            n = np.array([t[1], -t[0]]) / ln
+            sc = float(n @ front_hint) + 0.05 * ln
+            if sc > bn:
+                best, bn = ((p0 + p1) / 2, n, math.atan2(t[1], t[0])), sc
+        if best is not None:
+            mid, n, ang = best
+            ns = 4
+            for k in range(ns):
+                pos = mid + n * (0.3 + 0.3 * k)
+                gz = float(self.terrain_h(pos[0], pos[1]))
+                top_k = z0 - 0.18 - (k + 1) * (stilt - 0.1) / (ns + 0.6)
+                if top_k - gz > 0.05:
+                    self.box("bois", pos, gz - 0.1, ang, 0.45, 0.14, top_k - gz + 0.1)
+
+    def roof_shed(self, rect, ax, bx, top, mats, detail, rng, ov=0.35):
+        """Toit a une seule pente (petites maisons en tole) : mur haut cote route ou cote cour, pignons en triangle."""
+        wall, roof, trim = mats
+        x0, y0, x1, y1 = rect
+        P = lambda x, y: ax * x + bx * y
+        rise = float(np.clip((y1 - y0) * 0.24, 0.35, 0.95))
+        flip = rng.random() < 0.5
+        lo_y, hi_y = (y1, y0) if flip else (y0, y1)
+        s_ = 1.0 if not flip else -1.0
+        a = P(x0 - ov, lo_y + (ov if not flip else -ov))
+        b = P(x1 + ov, lo_y + (ov if not flip else -ov))
+        c = P(x1 + ov, hi_y)
+        d = P(x0 - ov, hi_y)
+        zl, zh = top - 0.2, top + rise
+        A_, B_, C_, D_ = [[a[0], a[1], zl], [b[0], b[1], zl], [c[0], c[1], zh], [d[0], d[1], zh]]
+        down = np.array([-(bx[0] * s_), -(bx[1] * s_), 0.0]) * 1.0
+        dn = np.array([bx[0] * (-s_), bx[1] * (-s_), -rise / max(abs(y1 - y0), 0.5)])
+        dn = dn / np.linalg.norm(dn)
+        outv = np.array([bx[0] * s_ * rise / max(abs(y1 - y0), 0.5) * -1, bx[1] * s_ * rise / max(abs(y1 - y0), 0.5) * -1, 1.0])
+        self.slope(roof, [A_, B_, C_, D_], np.array([ax[0], ax[1], 0.0]), dn, outv, detail >= 1)
+        # mur haut (cote haut) et pignons
+        hp0, hp1 = P(x1, hi_y), P(x0, hi_y)
+        n_hi = bx * (1.0 if hi_y == y1 else -1.0)
+        for (px, py), (qx, qy), sx in (((x1, lo_y), (x1, hi_y), 1.0), ((x0, hi_y), (x0, lo_y), -1.0)):
+            p, q = P(px, py), P(qx, qy)
+            self.tri(wall, [[p[0], p[1], top], [q[0], q[1], top], [q[0], q[1], zh - 0.02]],
+                     [[0, top / TW], [abs(y1 - y0) / TW, top / TW], [abs(y1 - y0) / TW, (top + rise) / TW]], [ax[0] * sx, ax[1] * sx, 0.0])
+        e0, e1_ = P(x0, hi_y), P(x1, hi_y)
+        self.tri(wall, [[e0[0], e0[1], top], [e1_[0], e1_[1], top], [e1_[0], e1_[1], zh - 0.02], [e0[0], e0[1], zh - 0.02]],
+                 [[0, top / TW], [(x1 - x0) / TW, top / TW], [(x1 - x0) / TW, (top + rise) / TW], [0, (top + rise) / TW]], [n_hi[0], n_hi[1], 0.0])
+
     def roof_rect(self, rect, ax, bx, top, style, mats, detail, rng, gable_window, ov=0.45):
         wall, roof, trim = mats
         x0, y0, x1, y1 = rect
@@ -258,7 +338,7 @@ class Maker:
             u, v = bx, -ax
             ctr = ax * (x0 + x1) / 2 + bx * (y0 + y1) / 2
             la, lb = (y1 - y0) / 2, (x1 - x0) / 2
-        pitch = 0.9 if roof.startswith("roof_tile") else (1.05 if roof == "roof_thatch" else 0.46)
+        pitch = 0.9 if roof.startswith("roof_tile") else (1.05 if roof in ("roof_thatch", "roof_leaf") else 0.46)
         rise = float(np.clip(lb * pitch, 0.5, 4.2))
         k = rise / lb
         U, V = np.array([u[0], u[1], 0.0]), np.array([v[0], v[1], 0.0])
@@ -393,22 +473,38 @@ class Maker:
         levels = levels_of(tags, area, kind, self.highland, rng)
         mats = style_of(tags, kind, self.highland, rng)
         wall, roof, trim = mats
+        stilt = 0.0                                          # maison sur pilotis (bois / bambou), tres courante sur la cote
+        if kind in ("house", "hut") and area < 95 and (wall in ("wall_wood", "wall_bamboo") and rng.random() < 0.85
+                                                       or (not self.highland and rng.random() < 0.05)):
+            stilt = float(rng.uniform(0.9, 1.7))
+            z0 += stilt
+        wall_up = None                                       # etage en crepi colore au-dessus d'un rez-de-chaussee en brique / parpaing
         fh = {"hut": 2.3, "hangar": 4.5 if area > 80 else 3.2, "church": float(np.clip(3.5 + area / 120, 4.2, 7.5))}.get(kind, FH)
         height = _float(tags.get("height"))
         ax, bx = _axes(poly)
         if height and not tags.get("building:levels"):
             fh = float(np.clip((height - 1.0) / levels, 2.2, 8.0))
         top = z0 + levels * fh
+        if levels >= 2 and not stilt and wall in ("wall_brick", "wall_parpaing", "wall_terre") and kind in ("house", "shop") and rng.random() < 0.3:
+            wall_up = str(rng.choice(PLASTERS))
+            mats = (wall_up, roof, trim)
 
         if kind == "openroof":                              # halle / marche couvert : poteaux + toit
             for p in pts:
                 self.box("bois", p, bottom, 0.0, 0.1, 0.1, top - bottom)
         else:
             cum = 0.0
+            wb = (z0 - 0.15) if stilt else bottom
             for ring in rings:
                 for p0, p1 in zip(ring, np.roll(ring, -1, axis=0)):
-                    self.wall(wall, p0, p1, bottom, top, cum)
+                    if wall_up:
+                        self.wall(wall, p0, p1, wb, z0 + fh, cum)
+                        self.wall(wall_up, p0, p1, z0 + fh, top, cum)
+                    else:
+                        self.wall(wall, p0, p1, wb, top, cum)
                     cum += float(np.linalg.norm(p1 - p0))
+            if stilt:
+                self.stilts(poly, rings, front_hint=road_vec, z0=z0, bottom=lo - 0.3, stilt=stilt, ax=ax)
 
         # facade principale : la plus longue parmi celles tournees vers la route
         outer = rings[0]
@@ -423,7 +519,7 @@ class Maker:
                 front, best = i, sc
 
         porch = None
-        if kind == "house" and detail >= 1:
+        if kind == "house" and detail >= 1 and not stilt:
             p0, p1 = outer[front], outer[(front + 1) % len(outer)]
             ln = float(np.linalg.norm(p1 - p0))
             chance = 0.6 if levels >= 2 else 0.3
@@ -488,7 +584,7 @@ class Maker:
                                 self.box(trim + "#d", m, z + h, ang, w / 2 + 0.12, 0.07, 0.11, bottom=True)
 
         # soubassement, chainages entre etages, poteaux d'angle
-        if detail >= 2 and kind not in ("openroof", "hut"):
+        if detail >= 2 and kind not in ("openroof", "hut") and not stilt:
             for ring in rings:
                 k = len(ring)
                 for i in range(k):
@@ -510,7 +606,7 @@ class Maker:
         # toit
         shape = str(tags.get("roof:shape", ""))
         rect_fill = area / max(poly.minimum_rotated_rectangle.area, 1e-6)
-        flat = shape == "flat" or (not shape and kind in ("house", "shop") and area > 30 and levels >= 2 and rng.random() < 0.05)
+        flat = shape == "flat" or (not shape and kind in ("house", "shop") and area > 30 and levels >= 2 and not stilt and rng.random() < 0.14)
         rects = None
         if not flat:
             if rect_fill >= 0.87 and not poly.interiors:
@@ -530,14 +626,22 @@ class Maker:
                 style = "hip"
             elif shape == "gabled" or kind in ("church", "school", "hut"):
                 style = "gable"
+            elif kind in ("house", "hut") and area < 52 and len(rects) == 1 and roof.startswith("roof_tin") and rng.random() < 0.35:
+                style = "shed"                                      # toit a une pente (petites maisons en tole)
             else:
-                style = "hip" if rng.random() < 0.2 else "gable"
+                style = "hip" if rng.random() < 0.28 else "gable"
             main = None
             for r_i, r in enumerate(rects):
+                if style == "shed":
+                    self.roof_shed(r, ax, bx, top, mats, detail, rng)
+                    main = ((ax * 0 + 0), ax, bx, 1.0, 1.0, 0.0)
+                    break
                 res = self.roof_rect(r, ax, bx, top + 0.01 * r_i, style, mats, detail, rng,
                                      gable_window=kind == "house" and detail >= 1, ov=0.25 if kind == "hut" else 0.45)
                 main = main or res
             ctr, u, v, la, lb, rise = main
+            if style == "shed":
+                rise = 0.0
             if detail >= 1 and kind == "house" and style == "gable" and roof.startswith("roof_tile") and la >= 3.5 and lb >= 2.4 \
                     and rise > 2.0 and len(rects) == 1 and rng.random() < (0.45 if self.highland else 0.15):
                 s = 1 if (v[0] * road_vec[0] + v[1] * road_vec[1]) >= 0 else -1
@@ -559,6 +663,12 @@ class Maker:
                     if ln > 0.3:
                         self.box(trim, (p0 + p1) / 2, top - 0.05, math.atan2(t[1], t[0]), ln / 2 + 0.05, 0.11,
                                  0.6 if flat else 0.3)
+            if flat and kind in ("house", "shop") and detail >= 1:
+                for p in outer[::2]:                                # poteaux d'attente du futur etage (maison inachevee)
+                    self.box("beton#d", p, top, 0.0, 0.1, 0.1, 1.1)
+                if rng.random() < 0.5:                              # citerne d'eau sur la dalle
+                    c0 = np.asarray(poly.representative_point().coords[0])
+                    self.box("roof_tin_blue#d", c0, top, 0.0, 0.45, 0.45, 0.9)
 
         if porch:
             p0, t, n, ln, depth = porch

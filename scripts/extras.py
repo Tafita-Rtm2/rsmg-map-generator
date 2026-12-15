@@ -236,10 +236,9 @@ def stall(x, y, z, ang, rng, charcoal=False):
     for a in (-1.0, 1.0):
         add("bois", box(x + ax[0] * a + bx[0] * 0.55, y + ax[1] * a + bx[1] * 0.55, z, ang, 0.04, 0.04, 0.75, 1.0))
     if charcoal:
-        for i in range(int(rng.integers(3, 6))):
-            a = -0.9 + i * 0.5
-            add("sac_charbon", skin_box(x + ax[0] * a + bx[0] * 0.55, y + ax[1] * a + bx[1] * 0.55, z + 0.81, ang + 0.1,
-                                        0.26, 0.17, 0.8, big=(0, 0, 0.5, 1), plain=(0.75, 0.5)))
+        sk_ = charcoal_sacks(x + bx[0] * 0.55, y + bx[1] * 0.55, z + 0.78, ang, rng, 4, small=True)
+        for m_, pl_ in sk_.items():
+            parts.setdefault(m_, []).extend(pl_)
     else:
         for i in range(int(rng.integers(3, 6))):
             a = -1.0 + i * 0.5
@@ -250,15 +249,163 @@ def stall(x, y, z, ang, rng, charcoal=False):
 
 
 def sack_pile(x, y, z, ang, rng, n=6):
-    """Pile de sacs de charbon au bord de la route (2 rangees)."""
-    ax = np.array([math.cos(ang), math.sin(ang)])
+    """Pile de sacs de charbon au bord de la route (sacs couches en pyramide + sacs debout)."""
+    return charcoal_sacks(x, y, z, ang, rng, n)
+
+
+# ------------------------------------------------------------------ sacs de charbon realistes
+def _frame(A):
+    A = np.asarray(A, float) / np.linalg.norm(A)
+    ref = np.array([0.0, 0.0, 1.0]) if abs(A[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    S1 = np.cross(A, ref)
+    S1 /= np.linalg.norm(S1)
+    S2 = np.cross(A, S1)
+    return A, S1, S2
+
+
+def sack_mesh(c, A, L, rx, ry, rng, pinch_lo=0.26, pinch_hi=0.26, lying=True, open_top=False, nr=9, seg=14):
+    """Sac de 250 kg arrondi : ventre bombe, bouts pinces et lies. Renvoie (sac, paille) ou (sac, None) si le haut est ouvert.
+    UV : u = tour du sac (0..1), v = longueur (0..1)."""
+    c = np.asarray(c, float)
+    if lying:
+        A = np.asarray(A, float) / np.linalg.norm(A)
+        S2 = np.array([0.0, 0.0, 1.0])
+        S1 = np.cross(S2, A)
+        S1 /= np.linalg.norm(S1)
+    else:
+        A, S1, S2 = _frame(A)
+    ph = rng.uniform(0, 6.28, 3)
+    V, UV = [], []
+    for i in range(nr):
+        s_ = i / (nr - 1)
+        e = abs(2 * s_ - 1) ** 5
+        f = 1 - (1 - (pinch_lo if s_ < 0.5 else pinch_hi)) * e
+        if open_top and s_ > 0.5:
+            f = 1.0 + 0.08 * (s_ - 0.5)
+        for j in range(seg + 1):
+            th = 2 * math.pi * j / seg
+            ca, sa = math.cos(th), math.sin(th)
+            wob = 1 + 0.07 * math.sin(3 * th + ph[0] + 4 * s_) + 0.05 * math.sin(5 * th + ph[1] - 3 * s_) + 0.03 * math.sin(2 * s_ * 6 + ph[2])
+            rr_x, rr_y = rx * f * wob, ry * f * wob
+            if lying and sa < 0:
+                rr_y *= 0.55                      # le sac s'affaisse sur le sol
+            V.append(c + A * ((s_ - 0.5) * L) + S1 * rr_x * ca + S2 * rr_y * sa)
+            UV.append([j / seg, s_])
+    V = np.array(V)
+    UV = np.array(UV)
+    F = []
+    for i in range(nr - 1):
+        for j in range(seg):
+            a = i * (seg + 1) + j
+            b = a + 1
+            c2 = a + seg + 1
+            d = c2 + 1
+            F += [[a, b, d], [a, d, c2]]
+    F = np.array(F)
+    n0 = len(V)
+    straw = None
+    ends = [(0, -1)] if open_top else [(0, -1), (nr - 1, 1)]
+    Vx, Ux, Fx = [], [], []
+    Vs, Us, Fs = [], [], []
+    for ri, sg in ends:
+        ring = V[ri * (seg + 1): ri * (seg + 1) + seg]
+        ctr = ring.mean(0)
+        k0 = n0 + len(Vx)
+        Vx.append(ctr)
+        Ux.append([0.5, 0.0 if sg < 0 else 1.0])
+        Fx += [[k0, ri * (seg + 1) + j, ri * (seg + 1) + j + 1] for j in range(seg)]
+        if rng.random() < 0.8:                     # bout lie avec de la paille / de l'herbe seche
+            apex = ctr + A * sg * float(rng.uniform(0.09, 0.2)) + S1 * float(rng.normal(0, 0.03)) + S2 * float(rng.normal(0, 0.03))
+            b0 = len(Vs)
+            Vs.append(apex)
+            Us.append([0.5, 1.0])
+            for j in range(seg):
+                Vs.append(ring[j] + A * sg * 0.015)
+                Us.append([j / seg, 0.0])
+            Fs += [[b0, b0 + 1 + j, b0 + 1 + (j + 1) % seg] for j in range(seg)]
+    if Vx:
+        V = np.vstack([V, np.array(Vx)])
+        UV = np.vstack([UV, np.array(Ux)])
+        F = np.vstack([F, np.array(Fx)])
+    F = _fix_out(V, F, c)
+    if Vs:
+        Vs = np.array(Vs)
+        Fs = _fix_out(Vs, np.array(Fs), Vs.mean(0) - A * 0.0)
+        straw = (Vs, np.array(Us), Fs)
+    return (V, UV, F), straw
+
+
+def tube(p0, p1, r0, r1, seg=6, tile=0.5):
+    """Cylindre incline (morceau de charbon de bois)."""
+    p0 = np.asarray(p0, float)
+    p1 = np.asarray(p1, float)
+    A, S1, S2 = _frame(p1 - p0)
+    V, UV, F = [], [], []
+    for k, (p, r) in enumerate(((p0, r0), (p1, r1))):
+        for j in range(seg + 1):
+            th = 2 * math.pi * j / seg
+            V.append(p + S1 * r * math.cos(th) + S2 * r * math.sin(th))
+            UV.append([j / seg, k * np.linalg.norm(p1 - p0) / tile])
+    for j in range(seg):
+        a, b, c, d = j, j + 1, j + seg + 1, j + seg + 2
+        F += [[a, b, d], [a, d, c]]
+    V = np.array(V)
+    return V, np.array(UV), _fix_out(V, np.array(F), (p0 + p1) / 2)
+
+
+def charcoal_pieces(c, rng, n, spread=0.2):
     out = []
-    for i in range(n):
-        row, col = (0, i) if i < 4 else (1, i - 3.5)
-        px, py = x + ax[0] * (col * 0.58), y + ax[1] * (col * 0.58)
-        out.append(skin_box(px, py, z + row * 0.8, ang + float(rng.normal(0, 0.12)), 0.26, 0.17, 0.8,
-                            big=(0, 0, 0.5, 1), plain=(0.75, 0.5)))
-    return {"sac_charbon": out}
+    for _ in range(n):
+        base = np.asarray(c, float) + [float(rng.uniform(-spread, spread)), float(rng.uniform(-spread, spread)), float(rng.uniform(-0.05, 0.02))]
+        d = np.array([rng.normal(0, 0.5), rng.normal(0, 0.5), 1.0])
+        d /= np.linalg.norm(d)
+        ln = float(rng.uniform(0.15, 0.4))
+        r = float(rng.uniform(0.022, 0.05))
+        out.append(tube(base, base + d * ln, r, r * float(rng.uniform(0.7, 1.0))))
+    return out
+
+
+SACK_MATS = ("sac_charbon_rose", "sac_charbon_rouge", "sac_charbon_gris")
+
+
+def charcoal_sacks(x, y, z, ang, rng, n=7, small=False):
+    """Tas de sacs de charbon comme au bord des routes malgaches : sacs couches et empiles en pyramide (bouts lies avec de la
+    paille), quelques sacs debout dont le charbon deborde. Renvoie {materiau: [(V, UV, F), ...]}."""
+    ax = np.array([math.cos(ang), math.sin(ang)])
+    bx = np.array([-ax[1], ax[0]])
+    mat = SACK_MATS[int(rng.integers(len(SACK_MATS)))]
+    parts = {}
+
+    def add(m, p):
+        parts.setdefault(m, []).append(p)
+    sc = 0.72 if small else 1.0
+    L, rx, ry = 1.0 * sc, 0.27 * sc, 0.23 * sc
+    nstack = int(np.clip(round(n / 3.0), 2, 4))
+    placed = 0
+    for si in range(nstack):
+        layers = [3, 3, 2, 1][si % 4] if not small else 1
+        if nstack >= 3 and si in (0, nstack - 1):
+            layers = max(1, layers - 1)
+        for ly in range(layers):
+            for k in range(max(1, 2 if ly < layers - 1 else 1) if not small else 1):
+                off = (si - (nstack - 1) / 2) * 0.62 * sc * 1.5 + (k - 0.5) * 0.35 * sc * (1 if ly < layers - 1 else 0)
+                zc = z + ry * 0.55 + ly * ry * 1.55
+                pc = np.array([x + ax[0] * off, y + ax[1] * off])
+                a_ = ang + math.pi / 2 + float(rng.normal(0, 0.16)) + (math.pi / 2 if rng.random() < 0.15 else 0)
+                A = np.array([math.cos(a_), math.sin(a_), float(rng.normal(0, 0.04))])
+                sk, st = sack_mesh([pc[0], pc[1], zc], A, L * float(rng.uniform(0.92, 1.08)), rx, ry, rng)
+                add(mat, sk)
+                if st is not None:
+                    add("paille_sac", st)
+                placed += 1
+    if not small:
+        for k in range(int(rng.integers(1, 3))):                     # sacs debout, charbon qui deborde
+            off = (nstack / 2 + 0.55 + k * 0.62) * 0.62 * 1.5 * (1 if rng.random() < 0.5 else -1)
+            pc = np.array([x + ax[0] * off + bx[0] * 0.15, y + ax[1] * off + bx[1] * 0.15])
+            sk, _ = sack_mesh([pc[0], pc[1], z + 0.5], [0, 0, 1], 1.0, 0.3, 0.26, rng, pinch_lo=0.8, lying=False, open_top=True)
+            add(mat, sk)
+            parts.setdefault("charbon_bois", []).extend(charcoal_pieces([pc[0], pc[1], z + 0.98], rng, int(rng.integers(9, 15)), 0.17))
+    return parts
 
 
 def shop(x, y, z, ang, rng, sign_mat, sign_uv, wall="wall_ochre"):
