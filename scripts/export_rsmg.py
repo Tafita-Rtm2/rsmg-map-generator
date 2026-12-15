@@ -17,6 +17,7 @@ W = "work"
 ROOT = "rsmg_out"
 DIST = "dist"
 MAX_VERTS = 60000        # par objet 3DS (limite 65535)
+MAX_OBJ_TRIS = 60000     # triangles par objet 3DS (limite 65535)
 MAX_FACES = 20000        # par morceau avant regroupement
 MAX_TRIS_FILE = 120000   # par fichier .3ds
 MAX_TREES = 10**9        # arbres (T/P) sur toute la carte
@@ -148,12 +149,12 @@ def main():
                     d["f"] = F_[~far_].ravel().tolist()
             print(f"troncon {ti}: collision au sol dans {COLLISION_M:g} m de la route ({nfar} triangles lointains sans collision)", flush=True)
         objects, vcount = [], 0          # objets en cours
-        cur_parts, cur_v = [], 0
+        cur_parts, cur_v, cur_f = [], 0, 0
         out_objs = []
         counters = {"GND": 0, "SOLID": 0, "DECOR": 0, "DETAIL": 0, "FAR": 0}
 
         def flush_obj(kind):
-            nonlocal cur_parts, cur_v
+            nonlocal cur_parts, cur_v, cur_f
             if not cur_parts:
                 return
             mats = sorted({p[0] for p in cur_parts})
@@ -165,7 +166,7 @@ def main():
             nm = f"{PREFIX[kind]}{counters[kind]}"
             counters[kind] += 1
             out_objs.append((nm, V, UV, F, fm, mats))
-            cur_parts, cur_v = [], 0
+            cur_parts, cur_v, cur_f = [], 0, 0
 
         for kind in ("GND", "SOLID", "DECOR", "DETAIL", "FAR"):
             for mat, d in data.items():
@@ -181,10 +182,11 @@ def main():
                 key = KEY.get(mat, mat)
                 used_mats.add((mat, key))
                 for pv, puv, pf in pieces(V, UV, F):
-                    if cur_v + len(pv) > MAX_VERTS:
+                    if cur_v + len(pv) > MAX_VERTS or cur_f + len(pf) > MAX_OBJ_TRIS:
                         flush_obj(kind)
                     cur_parts.append((key, pv, puv, pf))
                     cur_v += len(pv)
+                    cur_f += len(pf)
             flush_obj(kind)
 
         # trafic : une voie par sens (conduite a droite), points tous les 10 m, objets Car1_NNN
@@ -401,6 +403,22 @@ def main():
             im = im.resize(TEXSIZE.get(mat, (1024, 1024) if mat in GROUND else (512, 512)), Image.LANCZOS)
         im.save(f"{base}/{name}/textures/{key}.png", optimize=True)
         _tex_mem[0] += im.size[0] * im.size[1] * 4 * 4 / 3 / 1048576.0       # RGBA + mipmaps
+
+    # nuit : variantes *_nuit.jpg (fenetres allumees) -> textures_nuit/ ; lights.txt (positions des lumieres)
+    os.makedirs(f"{base}/{name}/textures_nuit", exist_ok=True)
+    for mat, key in sorted(used_mats):
+        src = f"{W}/tex/{mat}_nuit.jpg"
+        if os.path.exists(src):
+            Image.open(src).convert("RGB").resize(TEXSIZE.get(mat, (512, 512)), Image.LANCZOS).save(f"{base}/{name}/textures_nuit/{key}.png", optimize=True)
+    if os.path.exists(f"{W}/lights.csv"):
+        _n = 0
+        with open(f"{base}/{name}/lights.txt", "w") as lf:
+            lf.write("# type x y z  (repere du jeu : x, z=hauteur, -y)  type = fenetre | lampadaire\n")
+            for ln in open(f"{W}/lights.csv").read().splitlines()[1:]:
+                ty_, lx, ly, lz = ln.split(",")
+                lf.write(f"{ty_} {float(lx) - ox:.2f} {float(ly) - oy:.2f} {float(lz):.2f}\n")
+                _n += 1
+        print(f"lights.txt : {_n} lumieres", flush=True)
 
     if TIERS:
         man = _tt.write_tiers(W, f"{base}/{name}", used_mats, None, QUALITY, TIERS, GROUND, 512)

@@ -205,6 +205,7 @@ class Maker:
         self.terrain_h = terrain_h
         self.highland = highland
         self.acc = None          # fonction materiau -> Acc (fournie par make_geometry)
+        self.lights = []         # fenetres (x, y, z) pour lights.txt (nuit)
 
     # -- primitives ----------------------------------------------------------
     def tri(self, mat, pts, uv, out):
@@ -225,6 +226,8 @@ class Maker:
         u0, v0, u1, v1 = uv
         a = p0 + t * (s - w / 2) + n * off
         b = p0 + t * (s + w / 2) + n * off
+        if h < 1.7:
+            self.lights.append((float((a[0] + b[0]) / 2 + n[0] * 0.6), float((a[1] + b[1]) / 2 + n[1] * 0.6), float(z + h / 2)))
         self.tri(OPENINGS + "#d", [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], z + h], [a[0], a[1], z + h]],
                  [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], [n[0], n[1], 0])
 

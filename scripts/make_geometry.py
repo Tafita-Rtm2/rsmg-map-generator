@@ -1075,6 +1075,38 @@ def main():
                 n_zeb += 1
     print(f"lampadaires : {len(lamps_)}, passages pietons : {n_zeb}", flush=True)
 
+    # ---- lumieres de nuit : halos 3D (materiau lumiere_nuit, a afficher la nuit seulement) + lights.txt
+    def _glow(cx_, cy_, cz_, r_):
+        """3 plans croises (aucune orientation camera necessaire) + double face : boule de lumiere additive."""
+        Vs_, Us_, Fs_ = [], [], []
+        for ax_ in ((1, 0, 0, 0, 0, 1), (0, 1, 0, 0, 0, 1), (1, 0, 0, 0, 1, 0)):
+            b0_ = len(Vs_)
+            for (u_, v_) in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                Vs_.append([cx_ + r_ * (u_ * ax_[0] + v_ * ax_[3]), cy_ + r_ * (u_ * ax_[1] + v_ * ax_[4]), cz_ + r_ * (u_ * ax_[2] + v_ * ax_[5])])
+                Us_.append([(u_ + 1) / 2, (v_ + 1) / 2])
+            Fs_ += [[b0_, b0_ + 1, b0_ + 2], [b0_, b0_ + 2, b0_ + 3], [b0_, b0_ + 2, b0_ + 1], [b0_, b0_ + 3, b0_ + 2]]
+        A("lumiere_nuit").add(np.array(Vs_, float), np.array(Us_, float), np.array(Fs_, int))
+    KIND["lumiere_nuit"] = "DECOR"
+    _L, _seen, _seen2, _nw = [], set(), set(), 0
+    for (lx, ly, lz) in getattr(maker, "lights", []):
+        k_ = (int(lx // 7), int(ly // 7))
+        if k_ not in _seen:
+            _seen.add(k_)
+            _L.append(("fenetre", lx, ly, lz))
+        k2_ = (int(lx // 4), int(ly // 4))
+        if k2_ not in _seen2:                       # plusieurs lumieres par maison / rue
+            _seen2.add(k2_)
+            _glow(lx, ly, lz, 0.9)
+            _nw += 1
+            if _nw % 3 == 0:                        # grande lueur pour la vue aerienne / lointaine
+                _glow(lx, ly, lz + 2.5, 4.5)
+    for lx, ly, _la in lamps_:
+        lz_ = float(terrain_h(lx, ly)) + 6.5
+        _L.append(("lampadaire", lx, ly, lz_))
+        _glow(lx, ly, lz_, 1.6)
+        _glow(lx, ly, lz_, 5.5) if (int(lx) + int(ly)) % 2 == 0 else None
+    print(f"lumieres de nuit : {_nw} fenetres, {len(lamps_)} lampadaires", flush=True)
+
     # --- bornes kilometriques (sommet rouge + code de la route, corps blanc + ville + km), panneaux de villes
     DEST = {"RN1": ("ANTANANARIVO", "TSIROANOMANDIDY"), "RN2": ("ANTANANARIVO", "MORAMANGA"), "RN7": ("ANTANANARIVO", "ANTSIRABE"), "RN4": ("ANTANANARIVO", "MAHAJANGA")}
     town_a, town_b = DEST.get(str(road["road"]).upper().replace(" ", ""), ("", ""))
@@ -1637,6 +1669,10 @@ def main():
         tiles_meta.append({"index": t, "origin_xy": [round(float(origin[0]), 2), round(float(origin[1]), 2)],
                            "station_from": s0, "station_to": min(s0 + TILE_ST, n - 1),
                            "trees": int(len(tr)), "materials": sorted(meshes.keys())})
+    with open(f"{W}/lights.csv", "w") as f:
+        f.write("type,x,y,z\n")
+        for ty_, lx, ly, lz in _L:
+            f.write(f"{ty_},{lx:.2f},{ly:.2f},{lz:.2f}\n")
     with open(f"{W}/route.csv", "w") as f:
         f.write("x,y,z,km\n")
         for i in range(n):

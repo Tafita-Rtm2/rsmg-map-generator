@@ -244,8 +244,16 @@ def shade_(c, k):
     return tuple(int(min(max(v * k, 0), 255)) for v in c)
 
 
+NIGHT = False
+
+
 def glass(d, box):
     x0, y0, x1, y1 = box
+    if NIGHT:
+        for y in range(int(y0), int(y1)):
+            t = (y - y0) / max(y1 - y0, 1)
+            d.line([x0, y, x1, y], fill=(255, int(226 - 40 * t), int(150 - 60 * t)))
+        return
     for y in range(int(y0), int(y1)):
         t = (y - y0) / max(y1 - y0, 1)
         d.line([x0, y, x1, y], fill=(int(96 - 62 * t), int(122 - 74 * t), int(146 - 86 * t)))
@@ -375,7 +383,7 @@ def openings(out, rng):
     d.line([70, 200, 330, 200], fill=(214, 204, 186), width=16)
     put(2, 3, im)
     put(3, 3, window(400, 400, (132, 82, 46), None, grid=False))
-    A.save(f"{out}/ouvertures.jpg", quality=92)
+    A.save(f"{out}/ouvertures{'_nuit' if NIGHT else ''}.jpg", quality=92)
 
 
 def build(out, seed=23):
@@ -406,7 +414,25 @@ def build(out, seed=23):
     save(out, "trim_jaune", concrete(rng, (236, 188, 44)))
     save(out, "trim_blanc", concrete(rng, (232, 230, 222)))
     save(out, "trim_brique", concrete(rng, (158, 80, 52)))
+    st_ = rng.bit_generator.state
+    yy_, xx_ = np.mgrid[-1:1:256j, -1:1:256j]
+    rr_ = np.sqrt(xx_ ** 2 + yy_ ** 2)
+    g_ = np.clip(1 - rr_, 0, 1) ** 2.2                  # noir = rien ajoute (melange additif)
+    gl_ = np.stack([g_ * 255, g_ * 205, g_ * 120], -1).astype(np.uint8)
+    Image.fromarray(gl_).save(f"{out}/lumiere_nuit.jpg", quality=95)
     openings(out, rng)
+    global NIGHT
+    NIGHT = True
+    rng.bit_generator.state = st_
+    openings(out, rng)
+    NIGHT = False
+    from PIL import Image as _I, ImageEnhance as _E
+    # le reste de l'atlas est assombri : seules les vitres restent vives (le jeu affiche cette texture sans eclairage la nuit)
+    im_ = _I.open(f"{out}/ouvertures_nuit.jpg").convert("RGB")
+    a_ = np.asarray(im_, float)
+    lit = (a_[..., 0] > 200) & (a_[..., 1] > 150) & (a_[..., 2] < 170)
+    a_ = np.where(lit[..., None], a_, a_ * 0.3)
+    _I.fromarray(a_.astype(np.uint8)).save(f"{out}/ouvertures_nuit.jpg", quality=92)
     print("[textures maisons] briques, enduits, tuiles, toles, portes et fenetres", flush=True)
 
 
