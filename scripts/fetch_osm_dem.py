@@ -358,6 +358,21 @@ def main():
 
     os.makedirs(a.out, exist_ok=True)
     rj, oj = f"{a.out}/road.json", f"{a.out}/osm.json"
+    # CACHE : si une generation precedente avec les MEMES parametres a deja produit route + OSM + relief (restaures par
+    # le workflow), on ne retelecharge ni ne relit rien (gain : ~10-30 min).
+    sig = {"road": a.road.upper().replace(" ", ""), "km_from": a.km_from, "km_to": a.km_to, "corridor": a.corridor,
+           "far": a.far, "start_lat": a.start_lat, "start_lon": a.start_lon, "v": 1}
+    mj = f"{a.out}/cache_meta.json"
+    cached = False
+    try:
+        cached = (all(os.path.exists(f"{a.out}/{f}") for f in ("road.json", "osm.json", "osm_extra.json", "dem.npz"))
+                  and json.load(open(mj)) == sig)
+    except Exception:  # noqa
+        cached = False
+    if cached:
+        P = np.array(json.load(open(rj))["pts"], float)
+        print(f"CACHE COMPLET (route + OSM + relief) : {len(P) * 5 / 1000:.1f} km, aucun telechargement", flush=True)
+        return
     if a.source == "pbf":
         P = from_pbf(a, fwd)
     elif os.path.exists(rj) and os.path.exists(oj):
@@ -395,6 +410,7 @@ def main():
     except Exception as ex:  # noqa
         print("Copernicus indisponible :", ex, flush=True)
         dem_skadi(w, s, e, n, f"{a.out}/dem.npz")
+    save_json(mj, sig)
 
 
 if __name__ == "__main__":
