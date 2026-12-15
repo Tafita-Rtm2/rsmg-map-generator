@@ -16,15 +16,36 @@ on:
         default: "250"
         required: true
       corridor:
-        description: "Rayon des donnees OSM autour de la route (m)"
-        default: "320"
+        description: "Rayon des donnees OSM autour de la route (m). Taille de la carte ~ proportionnelle (300 = leger, 450 = equilibre, 600 = maximum)"
+        default: "450"
+      villages:
+        description: "Ajouter des maisons dans les villages peu cartographies (non = uniquement les batiments reels d'OSM)"
+        type: choice
+        options: ["oui", "non"]
+        default: "oui"
+      house_detail:
+        description: "Detail des maisons : leger (telephones 2-3 Go), normal, ultra (telephones puissants)"
+        type: choice
+        options: ["leger", "normal", "ultra"]
+        default: "normal"
+      far:
+        description: "Collines lointaines (m) : relief visible a l'horizon, sans arbres ni collision (leger). 0 = aucun"
+        default: "2500"
+      terraces:
+        description: "Rizieres en terrasses sur les pentes"
+        type: choice
+        options: ["oui", "non"]
+        default: "oui"
       grass:
         description: "Densite d'herbe (1 = dense, 0.5 = moitie, 2 = tres dense)"
         default: "1.0"
       master_4k:
         description: "Creer les textures maitres en 4K (herbe, bord, terre) : permet un palier ultra et un meilleur rendu des paliers inferieurs (+5 min)"
         type: boolean
-        default: true
+        default: false
+      tiers:
+        description: "Paliers de textures a mettre dans le zip (chaque palier = un dossier de textures en plus). Moins = zip plus petit. Ex : low,medium"
+        default: "low,medium"
       quality:
         description: "Qualite : low (vieux telephones 2-3 Go), medium (recommande, la plupart des Android), high (telephones puissants, textures 2048)"
         default: "medium"
@@ -71,7 +92,7 @@ jobs:
         run: |
           EXTRA=""
           if [ -n "${{ inputs.start_lat }}" ] && [ -n "${{ inputs.start_lon }}" ]; then EXTRA="--start-lat ${{ inputs.start_lat }} --start-lon ${{ inputs.start_lon }}"; fi
-          python scripts/fetch_osm_dem.py --road "${{ inputs.road }}" --km-from "${{ inputs.km_from }}" --km-to "${{ inputs.km_to }}" --corridor "${{ inputs.corridor }}" $EXTRA --out work 2>&1 | tee -a run.log
+          python scripts/fetch_osm_dem.py --road "${{ inputs.road }}" --km-from "${{ inputs.km_from }}" --km-to "${{ inputs.km_to }}" --corridor "${{ inputs.corridor }}" --far "${{ inputs.far }}" $EXTRA --out work 2>&1 | tee -a run.log
 
       - name: Textures
         run: |
@@ -79,10 +100,10 @@ jobs:
           python scripts/textures.py work/tex $TS 2>&1 | tee -a run.log
 
       - name: Geometry (terrain, road, houses, villages, equipment, vegetation)
-        run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" 2>&1 | tee -a run.log
+        run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" --corridor "${{ inputs.corridor }}" --villages "${{ inputs.villages }}" --house-detail "${{ inputs.house_detail }}" --far "${{ inputs.far }}" --terraces "${{ inputs.terraces }}" 2>&1 | tee -a run.log
 
       - name: Export RSMG (native game format, single zip)
-        run: TEX_TIERS="low,medium,high$([ "${{ inputs.master_4k }}" = "true" ] && echo ,ultra)" TEX_QUALITY="${{ inputs.quality }}" COLLISION_M="${{ inputs.collision_m }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log
+        run: TEX_TIERS="${{ inputs.tiers }}$([ "${{ inputs.master_4k }}" = "true" ] && echo ,ultra)" TEX_QUALITY="${{ inputs.quality }}" COLLISION_M="${{ inputs.collision_m }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log
 
       - name: Cache Blender
         if: inputs.blender

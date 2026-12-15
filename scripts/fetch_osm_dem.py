@@ -146,6 +146,7 @@ def fetch_features(P, fwd, inv, radius):
         coords = ",".join(f"{la:.5f},{lo:.5f}" for la, lo in zip(lat, lon))
         q = f"""[out:json][timeout:90];(
 way["building"](around:{radius},{coords});
+relation["building"](around:{radius},{coords});
 way["landuse"](around:{radius},{coords});
 way["natural"](around:{radius},{coords});
 way["waterway"](around:{radius},{coords});
@@ -160,7 +161,12 @@ node["place"](around:1500,{coords});
             if key in seen:
                 continue
             seen.add(key)
-            if e["type"] == "way" and e.get("geometry"):
+            if e["type"] == "relation":
+                for k_, m_ in enumerate(e.get("members", [])):
+                    if m_.get("role") == "outer" and m_.get("geometry"):
+                        x, y = fwd.transform(np.array([p["lon"] for p in m_["geometry"]]), np.array([p["lat"] for p in m_["geometry"]]))
+                        ways.append({"id": e["id"] * 1000 + k_, "tags": e.get("tags", {}), "pts": np.round(np.column_stack([x, y]), 2).tolist()})
+            elif e["type"] == "way" and e.get("geometry"):
                 lo = np.array([p["lon"] for p in e["geometry"]])
                 la = np.array([p["lat"] for p in e["geometry"]])
                 x, y = fwd.transform(lo, la)
@@ -340,7 +346,8 @@ def main():
     ap.add_argument("--road", default="RN1")
     ap.add_argument("--km-from", type=float, default=0)
     ap.add_argument("--km-to", type=float, default=20)
-    ap.add_argument("--corridor", type=float, default=320)
+    ap.add_argument("--corridor", type=float, default=450)
+    ap.add_argument("--far", type=float, default=2500)
     ap.add_argument("--start-lat", type=float, default=None)
     ap.add_argument("--start-lon", type=float, default=None)
     ap.add_argument("--out", default="work")
@@ -380,7 +387,7 @@ def main():
         xw, xn = fetch_extra(P, fwd, inv, int(a.corridor))
         save_json(xj, {"ways": xw, "nodes": xn})
 
-    margin = a.corridor + 500
+    margin = max(a.corridor + 500, a.far + 300)
     w, s = inv.transform(P[:, 0].min() - margin, P[:, 1].min() - margin)
     e, n = inv.transform(P[:, 0].max() + margin, P[:, 1].max() + margin)
     try:

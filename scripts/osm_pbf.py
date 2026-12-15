@@ -14,7 +14,7 @@ KEEP = ("building", "building:levels", "landuse", "natural", "crop", "waterway",
         "barrier", "man_made", "historic", "tourism", "hazard", "traffic_calming", "lanes", "width", "sidewalk", "lit",
         "layer", "smoothness", "tunnel", "kerb", "height", "roof:shape", "roof:material", "building:material", "material",
         "bridge:structure", "maxspeed", "embankment", "cutting", "lane_markings", "marking", "railway", "wall", "fence_type",
-        "surface:note", "bridge:name", "ele", "tower:type", "emergency", "office", "craft", "public_transport", "kind")
+        "building:colour", "roof:colour", "surface:note", "bridge:name", "ele", "tower:type", "emergency", "office", "craft", "public_transport", "kind")
 WAY_KEYS = ("building", "landuse", "natural", "waterway", "highway", "power", "amenity", "leisure",
             "barrier", "man_made", "historic", "tourism", "railway", "shop", "office", "craft")
 AMEN = {"fuel", "marketplace", "bus_station", "atm", "bank", "money_transfer", "school", "college", "university", "kindergarten",
@@ -123,6 +123,25 @@ class FeatureHandler(osmium.SimpleHandler):
             return
         self.ways.append({"id": w.id, "tags": {k: t[k] for k in KEEP if k in t},
                           "pts": np.round(pts, 2).tolist()})
+
+    def area(self, a):
+        """Batiments dessines comme relations (multipolygones : cours, grands ensembles) : ignores auparavant."""
+        if a.from_way() or "building" not in a.tags:
+            return
+        t = {k: a.tags[k] for k in KEEP if k in a.tags}
+        for i, outer in enumerate(a.outer_rings()):
+            try:
+                lons = [n.lon for n in outer]
+                lats = [n.lat for n in outer]
+            except osmium.InvalidLocationError:
+                continue
+            if len(lons) < 4 or not self._near_cells(lons, lats):
+                continue
+            x, y = self.fwd.transform(np.array(lons), np.array(lats))
+            pts = np.column_stack([x, y])
+            if self.tree.query(pts)[0].min() > self.radius + 40:
+                continue
+            self.ways.append({"id": a.orig_id() * 1000 + i, "tags": t, "pts": np.round(pts, 2).tolist()})
 
     def node(self, n):
         t = n.tags
