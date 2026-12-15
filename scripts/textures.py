@@ -352,6 +352,8 @@ def main():
         tex_houses.build(OUT)
         import tex_sacks
         tex_sacks.build(OUT)
+        import tex_commerce
+        tex_commerce.build(OUT)
         try:
             import photo_tex
             photo_tex.apply(OUT, SIZE)          # vraies photos CC0 (ambientCG) + relief cuit ; sinon procedural
@@ -402,6 +404,8 @@ def main():
     tex_houses.build(OUT)
     import tex_sacks
     tex_sacks.build(OUT)
+    import tex_commerce
+    tex_commerce.build(OUT)
     print("textures pretes :", len(os.listdir(OUT)), "fichiers", flush=True)
 
 

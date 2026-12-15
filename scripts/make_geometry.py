@@ -16,6 +16,7 @@ import atlas as atl
 from PIL import Image
 import extras as ex3d
 import houses as hs
+import commerce as cm
 from common import transformers, load_json, save_json
 
 STEP = 5.0          # m entre deux stations le long de la route
@@ -31,6 +32,7 @@ TEXM = {k: v * _TS for k, v in {"grass": 4.5, "laterite": 3.5, "rock": 4.5, "for
 KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND"}
 for _m in TEXM:
     KIND[_m] = "GND"
+KIND.update(cm.KIND_HINT)
 KIND.update({"sac_charbon_rose": "SOLID", "sac_charbon_rouge": "SOLID", "sac_charbon_gris": "SOLID", "paille_sac": "DETAIL", "charbon_bois": "DETAIL", "trottoir": "GND", "beton": "SOLID", "pole": "SOLID", "borne": "SOLID", "fuel": "SOLID", "brique": "SOLID"})
 SH, GR, LA, RO, FO, PA, MU, WA, CL = range(9)
 CLS = {SH: "shoulder", GR: "grass", LA: "laterite", RO: "rock", FO: "forest", PA: "paddy", MU: "mud", WA: "water", CL: "falaise"}
@@ -753,31 +755,24 @@ def main():
             fuel_xy.append(np.array(nd["pt"], float))
     placed_f = []
 
+    STN_EDGE = 1.8                                    # m entre le bord de la chaussee et le bord de la bretelle (commerce.station)
+    STN_OFF = ROAD_HALF + STN_EDGE                    # distance axe de la route -> origine locale de la station (collee a la route)
+
     def place_station(fx_, fy_, i_, dist_):
-        """Construit une station-service (dalle, soubassement, acces depuis la route, auvent, pompes, boutique, pylone prix)."""
+        """Station-service COLLEE A LA ROUTE (commerce.station) : bretelles en goudron (meme texture que la chaussee) qui raccordent
+        le bord de la route a la piste, dalle sous l'auvent, pompes, boutique vitree, atelier, pylone de prix, murs."""
         sd_ = 1.0 if (np.array([fx_, fy_]) - P[i_]) @ N[i_] >= 0 else -1.0
-        pos_ = P[i_] + N[i_] * sd_ * max(float(dist_), 22.0)
+        pos_ = P[i_] + N[i_] * sd_ * STN_OFF
         ang_s = float(heading[i_]) + (math.pi if sd_ > 0 else 0.0)      # le devant (+b) regarde la route, la boutique est derriere
         ax_s = np.array([math.cos(ang_s), math.sin(ang_s)])
         bx_s = np.array([-ax_s[1], ax_s[0]])
-        gx_ = np.array([pos_ + ax_s * a_ + bx_s * b_ for a_ in (-12, 0, 12) for b_ in (-14, 0, 14)])
-        zz_ = float(np.clip(terrain_h(gx_[:, 0], gx_[:, 1]).mean(), ROADH[i_] - 0.5, ROADH[i_] + 1.0)) + 0.03
-        # dalle (asphalte) + soubassement en beton + acces depuis la route
-        cor_ = [pos_ - ax_s * 12 - bx_s * 14, pos_ + ax_s * 12 - bx_s * 14, pos_ + ax_s * 12 + bx_s * 14, pos_ - ax_s * 12 + bx_s * 14]
-        Vp_ = np.array([[q_[0], q_[1], zz_] for q_ in cor_])
-        A("road_minor").add(Vp_, np.array([[q_[0] / 6, q_[1] / 6] for q_ in cor_]), orient_faces_up(Vp_, np.array([[0, 1, 2], [0, 2, 3]])))
-        A("beton").add(*ex3d.box(pos_[0], pos_[1], zz_ - 1.6, ang_s, 12.0, 14.0, 1.58, 3.0))
-        to_road_ = -sd_ * N[i_]
-        e_pt_ = pos_ + to_road_ * 14.0
-        r_pt_ = P[i_] + N[i_] * sd_ * 5.4
-        tg_ = np.array([math.cos(heading[i_]), math.sin(heading[i_])])
-        cd_ = [r_pt_ - tg_ * 5.0, r_pt_ + tg_ * 5.0, e_pt_ + tg_ * 5.0, e_pt_ - tg_ * 5.0]
-        zr_ = float(ROADH[i_]) + 0.02
-        Vd_ = np.array([[cd_[0][0], cd_[0][1], zr_], [cd_[1][0], cd_[1][1], zr_], [cd_[2][0], cd_[2][1], zz_ + 0.01], [cd_[3][0], cd_[3][1], zz_ + 0.01]])
-        A("road_minor").add(Vd_, np.array([[q_[0] / 6, q_[1] / 6] for q_ in Vd_[:, :2]]), orient_faces_up(Vd_, np.array([[0, 1, 2], [0, 2, 3]])))
-        for fm_, fp_ in ex3d.fuel_station(pos_[0], pos_[1], zz_, ang_s).items():
-            KIND[fm_] = "SOLID"
+        gx_ = np.array([pos_ + ax_s * a_ + bx_s * b_ for a_ in (-18, 0, 18) for b_ in (-22, -11, -1)])
+        zz_ = float(np.clip(terrain_h(gx_[:, 0], gx_[:, 1]).mean(), ROADH[i_] - 0.5, ROADH[i_] + 0.6)) + 0.03
+        parts_, (fa0_, fa1_, fb0_, fb1_) = cm.station(pos_[0], pos_[1], zz_, ang_s, float(ROADH[i_]), rng, road_edge_b=STN_EDGE)
+        for fm_, fp_ in parts_.items():
+            KIND.setdefault(fm_, cm.KIND_HINT.get(fm_, "SOLID"))
             A(fm_).add(*ex3d.merge(fp_))
+        cor_ = [pos_ + ax_s * a_ + bx_s * b_ for a_, b_ in ((fa0_, fb0_), (fa1_, fb0_), (fa1_, fb1_), (fa0_, fb1_))]
         occupied.append(Polygon(cor_).buffer(1.0))
         placed_f.append((fx_, fy_))
 
@@ -807,17 +802,17 @@ def main():
                     if i_ < 8 or i_ >= n - 8 or br_seg_[max(i_ - 4, 0):i_ + 5].any() or np.abs(curv[max(i_ - 4, 0):i_ + 5]).max() > 0.004:
                         continue
                     for sd_c in (1.0, -1.0):
-                        pc_ = P[i_] + N[i_] * sd_c * 26.0
+                        pc_ = P[i_] + N[i_] * sd_c * (STN_OFF + 11.5)
                         ac_ = float(heading[i_]) + (math.pi if sd_c > 0 else 0.0)
                         axc_ = np.array([math.cos(ac_), math.sin(ac_)])
                         bxc_ = np.array([-axc_[1], axc_[0]])
-                        cc_ = [pc_ - axc_ * 13 - bxc_ * 15, pc_ + axc_ * 13 - bxc_ * 15, pc_ + axc_ * 13 + bxc_ * 15, pc_ - axc_ * 13 + bxc_ * 15]
+                        cc_ = [pc_ - axc_ * 22 - bxc_ * 13.5, pc_ + axc_ * 22 - bxc_ * 13.5, pc_ + axc_ * 22 + bxc_ * 13.5, pc_ - axc_ * 22 + bxc_ * 13.5]
                         if not all(shapely.contains_xy(corridor, q_[0], q_[1]) for q_ in cc_):
                             continue
                         poly_c = Polygon(cc_)
                         if occ_t is not None and len(occ_t.query(poly_c, predicate="intersects")) > 0:
                             continue
-                        gxc_ = np.array([pc_ + axc_ * a_ + bxc_ * b_ for a_ in (-12, 0, 12) for b_ in (-14, 0, 14)])
+                        gxc_ = np.array([pc_ + axc_ * a_ + bxc_ * b_ for a_ in (-18, 0, 18) for b_ in (-12, 0, 12)])
                         hh_ = terrain_h(gxc_[:, 0], gxc_[:, 1])
                         h0_ = terrain_h(gxc_[:, 0], gxc_[:, 1], carve=False)
                         if np.max(h0_ - hh_) > 0.25:                 # lit de riviere : pas de station
@@ -828,7 +823,7 @@ def main():
                 if best_ is not None and dj_ >= 6:
                     break
             if best_ is not None:
-                place_station(float(best_[2][0]), float(best_[2][1]), int(best_[1]), 26.0)
+                place_station(float(best_[2][0]), float(best_[2][1]), int(best_[1]), STN_OFF)
                 have_.append(int(best_[1]))
             tgt_ += sp_f
     n_bus = 0
@@ -1205,7 +1200,7 @@ def main():
                     ang_ = float(heading[ii_]) + (math.pi if sd_ > 0 else 0.0)
                     if free_spot(q_[0], q_[1], 1.6):
                         z_ = float(terrain_h(q_[0], q_[1]))
-                        put(ex3d.stall(q_[0], q_[1], z_, ang_, rng, charcoal=bool(rng.random() < 0.3)), q_[0], q_[1], 1.6)
+                        put(cm.stall_pro(q_[0], q_[1], z_, ang_, rng, kind=("charbon" if rng.random() < 0.3 else None)), q_[0], q_[1], 1.9)
                         n_stall += 1
                         made += 1
                 if made:
@@ -1219,16 +1214,24 @@ def main():
                         put(ex3d.sack_pile(q2_[0], q2_[1], float(terrain_h(q2_[0], q2_[1])), float(heading[max(i_ - 4, 0)]), rng,
                                            int(rng.integers(4, 8))), q2_[0], q2_[1], 2.0)
                         n_sacks += 1
-            if rng.random() < 0.4:                     # epicerie / hotely / boutique avec enseigne
+            if rng.random() < 0.4:                     # epicerie / grossiste / hotely / pharmacie... avec vitrines garnies et enseigne
                 sd_ = 1 if rng.random() < 0.5 else -1
                 ish_ = min(i_ + int(rng.integers(8, 20)), n - 2)
-                q_ = P[ish_] + N[ish_] * sd_ * 10.0
-                if free_spot(q_[0], q_[1], 2.6):
-                    txt_ = str(rng.choice(["EPICERIE", "HOTELY", "BOUTIQUE", "MOBILE MONEY", "PHARMACIE", "QUINCAILLERIE", "BAR", "SALON DE COIFFURE", "MARCHE"]))
+                q_ = P[ish_] + N[ish_] * sd_ * 11.0
+                if free_spot(q_[0], q_[1], 4.6):
+                    # (texte d'enseigne, type d'etablissement) : kind = case de l'atlas cm_devanture (0 epicerie, 1 bazar, 2 pharmacie, 3 boulangerie, 5 quincaillerie, 6 mobile money)
+                    txt_, kind_ = [("EPICERIE", 0), ("EPICERIE", 0), ("EPICERIE", 0), ("BOUTIQUE", 1), ("PHARMACIE", 2), ("BOULANGERIE", 3),
+                                   ("QUINCAILLERIE", 5), ("MOBILE MONEY", 6), ("GROSSISTE", "G"), ("HOTELY", "H"), ("BAR", 1)][int(rng.integers(11))]
                     emat_, euv_ = ens_at.add(lambda w_, h_, tt=txt_: atl.draw_panneau(w_, h_, tt, "shop"))
                     KIND[emat_] = "SOLID"
-                    put(ex3d.shop(q_[0], q_[1], float(terrain_h(q_[0], q_[1])), float(heading[ish_]) + (math.pi if sd_ > 0 else 0.0), rng, emat_, euv_,
-                                  str(rng.choice(["wall_ochre", "wall_pink", "wall_white", "wall_green"]))), q_[0], q_[1], 2.6)
+                    ang_c_ = float(heading[ish_]) + (math.pi if sd_ > 0 else 0.0)
+                    z_c_ = float(terrain_h(q_[0], q_[1]))
+                    if kind_ == "G":
+                        put(cm.grossiste(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 7.5)
+                    elif kind_ == "H":
+                        put(cm.hotely(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 6.0)
+                    else:
+                        put(cm.epicerie(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_, kind=kind_), q_[0], q_[1], 4.6)
                     n_stall += 1
             i_ += int(rng.integers(30, 70))             # un groupe tous les 150-350 m
     # marches / cash points / commerces references par OpenStreetMap
@@ -1248,12 +1251,12 @@ def main():
                 for gy_ in range(-2, 3):
                     q_ = pt_ + np.array([gx_ * 4.2, gy_ * 4.2]) + rng.normal(0, 0.3, 2)
                     if free_spot(q_[0], q_[1], 1.8):
-                        put(ex3d.stall(q_[0], q_[1], float(terrain_h(q_[0], q_[1])), float(heading[i_]) + (0 if rng.random() < 0.5 else math.pi),
-                                       rng, charcoal=bool(rng.random() < 0.2)), q_[0], q_[1], 1.8)
+                        put(cm.stall_pro(q_[0], q_[1], float(terrain_h(q_[0], q_[1])), float(heading[i_]) + (0 if rng.random() < 0.5 else math.pi),
+                                         rng, kind=("charbon" if rng.random() < 0.2 else None)), q_[0], q_[1], 1.9)
                         n_stall += 1
         elif "shop" in t_ and tree.query(pt_)[0] > 8.0:
             if free_spot(pt_[0], pt_[1], 1.6):
-                put(ex3d.stall(pt_[0], pt_[1], float(terrain_h(pt_[0], pt_[1])), ang_, rng, charcoal=bool(rng.random() < 0.2)), pt_[0], pt_[1], 1.6)
+                put(cm.stall_pro(pt_[0], pt_[1], float(terrain_h(pt_[0], pt_[1])), ang_, rng, kind=("charbon" if rng.random() < 0.2 else None)), pt_[0], pt_[1], 1.9)
                 n_stall += 1
     for w_ in osm["ways"]:                                  # marches cartographies comme une surface
         if w_["tags"].get("amenity") != "marketplace":
@@ -1268,8 +1271,8 @@ def main():
             for gy_ in np.arange(y0_ + 2.0, y1_, 4.2):
                 q_ = np.array([gx_, gy_]) + rng.normal(0, 0.3, 2)
                 if made_ < 250 and shapely.contains_xy(mp_, q_[0], q_[1]) and free_spot(q_[0], q_[1], 1.8):
-                    put(ex3d.stall(q_[0], q_[1], float(terrain_h(q_[0], q_[1])), float(heading[i_]) + (0 if rng.random() < 0.5 else math.pi),
-                                   rng, charcoal=bool(rng.random() < 0.2)), q_[0], q_[1], 1.8)
+                    put(cm.stall_pro(q_[0], q_[1], float(terrain_h(q_[0], q_[1])), float(heading[i_]) + (0 if rng.random() < 0.5 else math.pi),
+                                     rng, kind=("charbon" if rng.random() < 0.2 else None)), q_[0], q_[1], 1.9)
                     n_stall += 1
                     made_ += 1
     print(f"etals : {n_stall}, cash points : {n_cash}, piles de sacs : {n_sacks}", flush=True)

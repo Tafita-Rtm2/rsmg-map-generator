@@ -394,7 +394,7 @@ def main():
         if not os.path.exists(src):
             continue
         im = Image.open(src).convert("RGB")
-        if mat.startswith(("borne_", "panneau_", "jovena_", "cashpoint", "sac_charbon", "marchandise", "bache")):
+        if mat.startswith(("borne_", "panneau_", "jovena_", "cm_", "cashpoint", "sac_charbon", "marchandise", "bache")):
             if max(im.size) > 1024:
                 im.thumbnail((1024, 1024), Image.LANCZOS)
         else:
