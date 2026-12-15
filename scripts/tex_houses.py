@@ -143,11 +143,11 @@ def tin(rng, rust_level):
     return img
 
 
-def thatch(rng):
+def thatch(rng, c1=(168, 138, 84), c2=(196, 168, 108), g1=(112, 96, 72), g2=(138, 122, 92)):
     """Chaume (herbe seche / paille) : brins longs dans le sens de la pente, bottes liees par rangs, vieilli et grisonne."""
     yy = np.arange(S)[:, None].repeat(S, 1).astype(float)
-    base = mix(np.ones((S, S, 3)) * rgb((168, 138, 84)), rgb((196, 168, 108)), fbm(rng, S, 7))
-    grey = mix(np.ones((S, S, 3)) * rgb((112, 96, 72)), rgb((138, 122, 92)), fbm(rng, S, 9))
+    base = mix(np.ones((S, S, 3)) * rgb(c1), rgb(c2), fbm(rng, S, 7))
+    grey = mix(np.ones((S, S, 3)) * rgb(g1), rgb(g2), fbm(rng, S, 9))
     img = mix(base, grey, np.clip((fbm(rng, S, 4, 5) - 0.45) * 2.2, 0, 1) * 0.8)
     strand = streaks(rng, S, 30, 0.8)
     img *= (0.90 + 0.07 * np.clip(strand, -1.6, 1.6) + 0.06 * streaks(rng, S, 12, 0.7) + 0.05 * streaks(rng, S, 5, 5))[..., None]
@@ -156,6 +156,57 @@ def thatch(rng):
     img = mix(img, rgb((74, 78, 46)), np.clip((fbm(rng, S, 6, 4) - 0.74) * 4, 0, 1) * 0.5)   # mousse / humidite
     h = strand * 2.0 + band * -3.0 + fbm(rng, S, 40, 3) * 2.0
     return relief(img, h, 0.35)
+
+
+def leaf_roof(rng):
+    """Toit de feuilles de ravinala / palmes : rangs de feuilles qui se chevauchent, vert-brun fane."""
+    img = thatch(rng, (118, 118, 70), (150, 146, 88), (84, 84, 52), (108, 104, 66))
+    yy = np.arange(S)[:, None].repeat(S, 1).astype(float)
+    row = np.clip(1 - ((yy % (S / 7)) / (S / 7)), 0, 1)                # chaque rang de feuilles : ombre sous le bord
+    return img * (0.78 + 0.3 * row)[..., None]
+
+
+def wood_planks(rng):
+    """Planches verticales de bois grisonne (maisons sur pilotis de la cote est)."""
+    n = 9
+    xx = np.arange(S)[None, :].repeat(S, 0).astype(float)
+    col = np.floor(xx / (S / n)).astype(int)
+    tone = rng.uniform(0.72, 1.12, n)
+    warm = rng.uniform(0, 1, n)
+    base = mix(np.ones((S, S, 3)) * rgb((134, 100, 68)), rgb((150, 146, 138)), warm[col])
+    img = base * tone[col][..., None]
+    img *= (0.78 + 0.34 * streaks(rng, S, 60, 1.2).clip(-2, 2) * 0.35 + 0.22 * fbm(rng, S, 20, 3))[..., None]
+    gap = np.clip((3.5 - np.minimum(xx % (S / n), (S / n) - xx % (S / n))) / 1.8, 0, 1)
+    img = mix(img, rgb((40, 30, 22)), gap)
+    for k in range(n):                                                    # clous / noeuds du bois
+        for y in (int(S * 0.1), int(S * 0.5), int(S * 0.9)):
+            x = int((k + 0.5) * S / n)
+            img[y:y + 6, x - 3:x + 3] *= 0.45
+    return relief(img, gap * -3 + fbm(rng, S, 90, 3) * 1.5, 0.7)
+
+
+def bamboo_weave(rng):
+    """Natte tressee de bambou / ravinala : lamelles croisees (parois des cases de la cote)."""
+    n = 18
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
+    cx, cy = np.floor(xx / (S / n)).astype(int), np.floor(yy / (S / n)).astype(int)
+    over = ((cx + cy) % 2 == 0)
+    pos_x, pos_y = (xx % (S / n)) / (S / n), (yy % (S / n)) / (S / n)
+    lamel = np.where(over, np.abs(np.sin(pos_x * np.pi)), np.abs(np.sin(pos_y * np.pi)))
+    base = mix(np.ones((S, S, 3)) * rgb((176, 142, 84)), rgb((142, 108, 62)), fbm(rng, S, 8))
+    img = base * (0.62 + 0.5 * lamel)[..., None] * (0.86 + 0.28 * fbm(rng, S, 50, 3))[..., None]
+    img *= (1 - 0.35 * (np.minimum(pos_x, 1 - pos_x) < 0.04) - 0.35 * (np.minimum(pos_y, 1 - pos_y) < 0.04))[..., None]
+    return relief(img, lamel * 3 + fbm(rng, S, 60, 3), 0.8)
+
+
+def tin_color(rng, color, wear=0.2):
+    """Tole peinte (rouge, verte, bleue) : la peinture s'ecaille et laisse voir la rouille."""
+    base = tin(rng, wear)
+    lum = base.mean(-1, keepdims=True) / 165.0
+    paint = lum * rgb(color)[None, None, :]
+    chip = np.clip((fbm(rng, S, 7, 5) - 0.72) * 4, 0, 1)
+    rust = mix(np.ones((S, S, 3)) * rgb((130, 70, 40)), rgb((176, 100, 54)), fbm(rng, S, 30, 3))
+    return mix(paint, rust * (0.8 + 0.2 * lum), chip * wear * 1.6)
 
 
 def pave(rng, cols=12, rows=12):
@@ -336,11 +387,20 @@ def build(out, seed=23):
     save(out, "wall_ochre", plaster(rng, (222, 172, 98), red))
     save(out, "wall_pink", plaster(rng, (214, 146, 122), red))
     save(out, "wall_green", plaster(rng, (156, 186, 164), red))
+    save(out, "wall_blue", plaster(rng, (126, 164, 196), red))
+    save(out, "wall_yellow", plaster(rng, (232, 204, 104), red))
+    save(out, "wall_parpaing", brick(rng, [(150, 150, 146), (164, 162, 158), (138, 138, 136), (172, 168, 160)], (196, 194, 188), courses=22, per_row=8))
+    save(out, "wall_wood", wood_planks(rng))
+    save(out, "wall_bamboo", bamboo_weave(rng))
     save(out, "roof_tile", tiles(rng, [(166, 72, 46), (184, 90, 56), (148, 62, 44), (190, 108, 66)]))
     save(out, "roof_tile_grey", tiles(rng, [(104, 108, 114), (122, 126, 130), (90, 92, 100)]))
     save(out, "roof_tin", tin(rng, 0.03))
     save(out, "roof_tin_rust", tin(rng, 0.55))
     save(out, "roof_thatch", thatch(rng))
+    save(out, "roof_leaf", leaf_roof(rng))
+    save(out, "roof_tin_red", tin_color(rng, (176, 52, 40)))
+    save(out, "roof_tin_green", tin_color(rng, (58, 128, 80)))
+    save(out, "roof_tin_blue", tin_color(rng, (52, 96, 168)))
     save(out, "road_pave", pave(rng))
     save(out, "trim_gris", concrete(rng, (178, 174, 164)))
     save(out, "trim_jaune", concrete(rng, (236, 188, 44)))

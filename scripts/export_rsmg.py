@@ -26,7 +26,7 @@ KEY = {"grass": "herbe", "laterite": "laterite", "rock": "roche", "forest": "sol
        "mud": "boue", "water": "eau", "shoulder": "bord", "road_main": "route", "road_minor": "route_sec",
        "track": "piste", "wall_white": "mur_blanc", "wall_ochre": "mur_ocre", "wall_pink": "mur_rose",
        "wall_brick": "mur_brique", "wall_green": "mur_vert", "roof_tile": "toit_tuile", "roof_tin": "toit_tole",
-       "wall_terre": "mur_terre", "roof_thatch": "toit_chaume", "road_pave": "pave", "roof_tile_grey": "toit_tuile_grise", "roof_tin_rust": "toit_tole_rouillee",
+       "wall_terre": "mur_terre", "roof_thatch": "toit_chaume", "roof_leaf": "toit_feuille", "roof_tin_red": "toit_tole_rouge", "roof_tin_green": "toit_tole_verte", "roof_tin_blue": "toit_tole_bleue", "wall_blue": "mur_bleu", "wall_yellow": "mur_jaune", "wall_parpaing": "mur_parpaing", "wall_wood": "mur_bois", "wall_bamboo": "mur_bambou", "road_pave": "pave", "roof_tile_grey": "toit_tuile_grise", "roof_tin_rust": "toit_tole_rouillee",
        "trim_gris": "beton_gris", "trim_jaune": "beton_jaune", "trim_blanc": "beton_blanc", "trim_brique": "beton_rouge"}
 # Profils de qualite (memoire GPU des textures, ce qui limite les telephones Android) : TEX_QUALITY = low | medium | high
 QUALITY = os.environ.get("TEX_QUALITY", "medium").lower()
