@@ -20,7 +20,7 @@ TIER_GROUND = {
 }
 TIER_ROAD = {"low": (768, 3072), "medium": (1024, 4096), "high": (1024, 4096), "ultra": (1024, 4096)}
 _HOUSE = ["wall_brick", "wall_terre", "wall_white", "wall_ochre", "wall_pink", "wall_green", "roof_tile", "roof_tile_grey",
-          "roof_tin", "roof_tin_rust", "ouvertures"]
+          "roof_tin", "roof_tin_rust", "roof_thatch", "road_pave", "ouvertures"]
 _TRIM = ["trim_gris", "trim_jaune", "trim_blanc", "trim_brique"]
 for _t, _s in (("low", 512), ("medium", 1024), ("high", 1024), ("ultra", 1024)):
     TIER_GROUND[_t].update({m: _s for m in _HOUSE})

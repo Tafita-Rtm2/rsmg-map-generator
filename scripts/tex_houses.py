@@ -143,6 +143,44 @@ def tin(rng, rust_level):
     return img
 
 
+def thatch(rng):
+    """Chaume (herbe seche / paille) : brins longs dans le sens de la pente, bottes liees par rangs, vieilli et grisonne."""
+    yy = np.arange(S)[:, None].repeat(S, 1).astype(float)
+    base = mix(np.ones((S, S, 3)) * rgb((168, 138, 84)), rgb((196, 168, 108)), fbm(rng, S, 7))
+    grey = mix(np.ones((S, S, 3)) * rgb((112, 96, 72)), rgb((138, 122, 92)), fbm(rng, S, 9))
+    img = mix(base, grey, np.clip((fbm(rng, S, 4, 5) - 0.45) * 2.2, 0, 1) * 0.8)
+    strand = streaks(rng, S, 30, 0.8)
+    img *= (0.90 + 0.07 * np.clip(strand, -1.6, 1.6) + 0.06 * streaks(rng, S, 12, 0.7) + 0.05 * streaks(rng, S, 5, 5))[..., None]
+    band = np.clip(1 - np.abs((yy % (S / 9)) - 5) / 7, 0, 1)                   # ligature d'une botte
+    img *= (1 - 0.08 * band * (0.5 + fbm(rng, S, 12, 3)))[..., None]
+    img = mix(img, rgb((74, 78, 46)), np.clip((fbm(rng, S, 6, 4) - 0.74) * 4, 0, 1) * 0.5)   # mousse / humidite
+    h = strand * 2.0 + band * -3.0 + fbm(rng, S, 40, 3) * 2.0
+    return relief(img, h, 0.35)
+
+
+def pave(rng, cols=12, rows=12):
+    """Paves de granit / basalte (rues des villes et des places) : pierres irregulieres, joints de terre, bords usés."""
+    tw, th = S / cols, S / rows
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
+    row = np.floor(yy / th).astype(int) % rows
+    xs = xx + (row % 2) * tw / 2 + (fbm(rng, S, 14, 3) - 0.5) * 22
+    ys = yy + (fbm(rng, S, 14, 3) - 0.5) * 18
+    col = np.floor(xs / tw).astype(int) % cols
+    row2 = np.floor(ys / th).astype(int) % rows
+    fx, fy = (xs % tw) / tw, (ys % th) / th
+    edge = np.minimum(np.minimum(fx, 1 - fx) * tw, np.minimum(fy, 1 - fy) * th)
+    tone = rng.uniform(0.70, 1.12, (rows, cols))
+    warm = rng.uniform(0.0, 1.0, (rows, cols))
+    pal_a, pal_b = rgb((126, 122, 116)), rgb((142, 112, 88))
+    stone = (pal_a[None, None, :] * (1 - warm[row2, col][..., None]) + pal_b[None, None, :] * warm[row2, col][..., None]) * tone[row2, col][..., None]
+    stone *= (0.86 + 0.28 * fbm(rng, S, 60, 3))[..., None]
+    joint = np.clip((3.2 - edge) / 2.2, 0, 1)
+    earth_ = mix(np.ones((S, S, 3)) * rgb((96, 70, 48)), rgb((128, 96, 64)), fbm(rng, S, 40, 3))
+    img = mix(stone, earth_, joint)
+    img = mix(img, rgb((84, 92, 52)), np.clip((fbm(rng, S, 7, 4) - 0.7) * 3, 0, 1) * joint * 0.7)
+    return relief(img, np.clip(edge / 12.0, 0, 1) * 5.0 + fbm(rng, S, 50, 3) * 1.2, 0.9)
+
+
 def concrete(rng, base):
     img = rgb(base) * (0.9 + 0.2 * fbm(rng, S, 6))[..., None]
     img *= (0.95 + 0.1 * fbm(rng, S, 120, 2))[..., None]
@@ -302,6 +340,8 @@ def build(out, seed=23):
     save(out, "roof_tile_grey", tiles(rng, [(104, 108, 114), (122, 126, 130), (90, 92, 100)]))
     save(out, "roof_tin", tin(rng, 0.03))
     save(out, "roof_tin_rust", tin(rng, 0.55))
+    save(out, "roof_thatch", thatch(rng))
+    save(out, "road_pave", pave(rng))
     save(out, "trim_gris", concrete(rng, (178, 174, 164)))
     save(out, "trim_jaune", concrete(rng, (236, 188, 44)))
     save(out, "trim_blanc", concrete(rng, (232, 230, 222)))

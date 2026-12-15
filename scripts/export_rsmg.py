@@ -26,7 +26,7 @@ KEY = {"grass": "herbe", "laterite": "laterite", "rock": "roche", "forest": "sol
        "mud": "boue", "water": "eau", "shoulder": "bord", "road_main": "route", "road_minor": "route_sec",
        "track": "piste", "wall_white": "mur_blanc", "wall_ochre": "mur_ocre", "wall_pink": "mur_rose",
        "wall_brick": "mur_brique", "wall_green": "mur_vert", "roof_tile": "toit_tuile", "roof_tin": "toit_tole",
-       "wall_terre": "mur_terre", "roof_tile_grey": "toit_tuile_grise", "roof_tin_rust": "toit_tole_rouillee",
+       "wall_terre": "mur_terre", "roof_thatch": "toit_chaume", "road_pave": "pave", "roof_tile_grey": "toit_tuile_grise", "roof_tin_rust": "toit_tole_rouillee",
        "trim_gris": "beton_gris", "trim_jaune": "beton_jaune", "trim_blanc": "beton_blanc", "trim_brique": "beton_rouge"}
 # Profils de qualite (memoire GPU des textures, ce qui limite les telephones Android) : TEX_QUALITY = low | medium | high
 QUALITY = os.environ.get("TEX_QUALITY", "medium").lower()
@@ -36,7 +36,7 @@ GSIZE = _G.get(QUALITY, _G["medium"])
 TIERS = [t for t in os.environ.get("TEX_TIERS", "low,medium,high").split(",") if t.strip()]
 ROAD_SIZE = _tt.TIER_ROAD.get(QUALITY, (1024, 4096))
 TEXSIZE = {"road_main": ROAD_SIZE,
-           "road_minor": (512, 512), "track": (512, 512), "cable": (16, 16), "ligne": (16, 16), "water_surface": (256, 256), "pole": (512, 512), "beton": (512, 512), "bois": (512, 512), "trottoir": (512, 512)}
+           "road_minor": (512, 512), "road_pave": (512, 512), "track": (512, 512), "cable": (16, 16), "ligne": (16, 16), "water_surface": (256, 256), "pole": (512, 512), "beton": (512, 512), "bois": (512, 512), "trottoir": (512, 512)}
 for _k, _v in GSIZE.items():
     TEXSIZE[_k] = (_v, _v)
 GROUND = {"grass", "laterite", "rock", "forest", "paddy", "mud", "shoulder", "falaise", "water"}

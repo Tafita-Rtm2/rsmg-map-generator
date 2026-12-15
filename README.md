@@ -20,3 +20,11 @@ Le format est decrit dans `manifest.json` (dans l'archive). Donnees (c) OpenStre
 - Portes, fenetres, volets, toits en tuiles ou tole, chainages, varangues, balcons, lucarnes ; eglises, ecoles, boutiques, halles.
 - Options du workflow : `corridor` (distance couverte, defaut 600 m), `villages` (non = batiments reels uniquement),
   `house_detail` (leger / normal / ultra).
+
+## Paysage et villages (Hautes Terres)
+- **Rizieres en terrasses** (`terraces`, oui par defaut) : sur les pentes, dans les champs OSM, le sol devient une suite de planches plates
+  separees par des talus de terre rouge qui suivent les courbes de niveau.
+- **Collines lointaines** (`far`, 2500 m par defaut, 0 = aucune) : relief visible a l'horizon, sans arbres ni collision (tres leger).
+- **Toits de chaume** (`roof_thatch`) sur les maisons en terre / cases, surtout dans les Hautes Terres ; tags OSM `roof:material=thatch|reed|grass|straw`.
+- **Rues pavees** (`road_pave`) : `surface=paving_stones|cobblestone|sett` ou `highway=living_street|pedestrian`.
+- **Taille du zip** : `corridor` (rayon), `tiers` (paliers de textures), `grass` (densite d'herbe), `villages`, `house_detail`.

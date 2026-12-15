@@ -347,6 +347,7 @@ def main():
     ap.add_argument("--km-from", type=float, default=0)
     ap.add_argument("--km-to", type=float, default=20)
     ap.add_argument("--corridor", type=float, default=450)
+    ap.add_argument("--far", type=float, default=2500)
     ap.add_argument("--start-lat", type=float, default=None)
     ap.add_argument("--start-lon", type=float, default=None)
     ap.add_argument("--out", default="work")
@@ -386,7 +387,7 @@ def main():
         xw, xn = fetch_extra(P, fwd, inv, int(a.corridor))
         save_json(xj, {"ways": xw, "nodes": xn})
 
-    margin = a.corridor + 500
+    margin = max(a.corridor + 500, a.far + 300)
     w, s = inv.transform(P[:, 0].min() - margin, P[:, 1].min() - margin)
     e, n = inv.transform(P[:, 0].max() + margin, P[:, 1].max() + margin)
     try:

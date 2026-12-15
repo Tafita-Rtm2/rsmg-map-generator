@@ -28,7 +28,7 @@ OFFS_POS = [ROAD_HALF, ROAD_HALF + 0.3, SHOULDER, 6.4, 7.8, 9.3, 11, 15, 20, 27,
 # TILE_SCALE (env, defaut 1.0) les multiplie ; 1.6 redonne a peu pres l'ancien rendu.
 _TS = float(os.environ.get("TILE_SCALE", "1.0"))
 TEXM = {k: v * _TS for k, v in {"grass": 4.5, "laterite": 3.5, "rock": 4.5, "forest": 4.0, "paddy": 3.5, "mud": 3.0, "water": 10, "shoulder": 2.4, "falaise": 5.0}.items()}
-KIND = {"road_main": "GND", "road_minor": "GND", "track": "GND"}
+KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND"}
 for _m in TEXM:
     KIND[_m] = "GND"
 KIND.update({"trottoir": "GND", "beton": "SOLID", "pole": "SOLID", "borne": "SOLID", "fuel": "SOLID", "brique": "SOLID"})
@@ -78,9 +78,11 @@ def main():
     ap.add_argument("--grass-cap", type=int, default=60000)
     ap.add_argument("--tree-cap", type=int, default=9000)
     ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--corridor", type=float, default=600, help="rayon OSM autour de la route : le relief couvre toutes les maisons")
+    ap.add_argument("--corridor", type=float, default=450, help="rayon OSM autour de la route : le relief couvre toutes les maisons")
     ap.add_argument("--villages", default="oui", choices=["oui", "non"], help="non = uniquement les batiments reels d'OSM")
     ap.add_argument("--house-detail", default="normal", choices=["leger", "normal", "ultra"])
+    ap.add_argument("--far", type=float, default=2500, help="distance (m) du relief lointain visible (collines a l'horizon), sans arbres ni collision ; 0 = aucun")
+    ap.add_argument("--terraces", default="oui", choices=["oui", "non"], help="rizieres en terrasses sur les pentes (relief en marches)")
     a = ap.parse_args()
     W = a.work
     rng = np.random.default_rng(a.seed)
@@ -126,6 +128,7 @@ def main():
     ntile = (n - 1) // TILE_ST + 1
 
     CARVE = {"fn": None}
+    TERR = {"on": a.terraces == "oui"}
     DITCH = {"f": None}      # 1 = cunette creusee, 0 = pas de cunette (rizieres, ponts)
 
     def terrain_h(x, y, carve=True):
@@ -144,9 +147,44 @@ def main():
         flat = np.clip(1.0 - np.abs(dh - rh) / 2.5, 0, 1)   # pas de cunette dans les talus de deblai/remblai
         fd = DITCH["f"][i] if DITCH["f"] is not None else 1.0
         h = h + edge_profile(d) - ditch_profile(d) * flat * fd
+        if TERR["on"] and U_farm is not None:
+            h = terraced(xr, yr, h, d, dh)
         if carve and CARVE["fn"] is not None:
             h = h - CARVE["fn"](xr, yr)
         return h.reshape(x.shape)
+
+    def terraced(xr, yr, h, d, dh):
+        """Rizieres en terrasses : sur les pentes dans les champs OSM, le sol devient une suite de PLATS (planches de riziere) separes
+        par de petits talus. Contour = hauteur du terrain : les marches suivent naturellement les courbes de niveau."""
+        far_ = d > 26.0
+        cand = np.flatnonzero(far_ & (np.abs(d) < w_max))
+        if not len(cand):
+            return h
+        ins = shapely.contains_xy(U_farm, xr[cand], yr[cand])
+        cand = cand[ins]
+        if not len(cand):
+            return h
+        e = 12.0
+        gx = (dem_h(xr[cand] + e, yr[cand]) - dem_h(xr[cand] - e, yr[cand])) / (2 * e)
+        gy = (dem_h(xr[cand], yr[cand] + e) - dem_h(xr[cand], yr[cand] - e)) / (2 * e)
+        sl = np.hypot(gx, gy)                                   # pente (m/m)
+        deg = np.degrees(np.arctan(sl))
+        use = (deg > 3.5) & (deg < 30)
+        if not use.any():
+            return h
+        c2 = cand[use]
+        tread = 11.0                                             # largeur moyenne d'une planche (m), vue a l'echelle du maillage
+        step = np.clip(sl[use] * tread, 0.7, 2.6)                # hauteur d'une marche
+        hh = dh[c2]
+        u = hh / step
+        fr = u - np.floor(u)
+        k = np.clip((fr - 0.72) / 0.28, 0, 1)                    # 72 % plat, 28 % talus
+        k = k * k * (3 - 2 * k)
+        ht = step * (np.floor(u) + k)
+        wgt = np.clip((d[c2] - 26.0) / 18.0, 0, 1)               # fondu pres de la route
+        h = h.copy()
+        h[c2] = h[c2] + (ht - hh) * wgt
+        return h
 
     def tile_of_xy(xy):
         _, i = tree.query(np.asarray(xy, float).reshape(-1, 2))
@@ -154,6 +192,9 @@ def main():
 
     w_max = max(W_MAX, a.corridor + 60)
     offs_pos = OFFS_POS + [o for o in (360, 430, 520, 610, 710, 820, 940, 1060) if o <= w_max + 90]
+    # collines lointaines : quelques colonnes de relief tres espacees (pas d'arbres, pas de collision) pour avoir un vrai horizon
+    if a.far > offs_pos[-1] + 200:
+        offs_pos += [o for o in (1300, 1650, 2050, 2500, 3000, 3600) if offs_pos[-1] < o <= a.far]
     corridor = LineString(P[::3]).buffer(w_max - 15, cap_style=2)
     shapely.prepare(corridor)
 
@@ -362,7 +403,12 @@ def main():
     cls = np.where((slope > 24) & (slope <= 36), FO, cls)
     cls = np.where(inside(U_wood, cx, cy), FO, cls)
     cls = np.where(inside(U_farm, cx, cy) & (slope < 14), PA, cls)
+    if TERR["on"]:
+        cls = np.where(inside(U_farm, cx, cy) & (slope >= 14) & (slope <= 55) & (offc > 26), LA, cls)   # talus de terrasse : terre rouge
     cls = np.where(inside(U_rock, cx, cy) | (slope > 36), RO, cls)
+    if TERR["on"]:
+        cls = np.where(inside(U_farm, cx, cy) & (slope >= 14) & (slope <= 60) & (offc > 26) & ~inside(U_rock, cx, cy), LA, cls)
+    cls = np.where((offc > w_max) & (cls == RO) & ~inside(U_rock, cx, cy), np.where(slope > 30, FO, GR), cls)      # collines lointaines : vert / foret, pas de facettes grises
     zc_ = (Z[:-1, :-1] + Z[1:, :-1] + Z[1:, 1:] + Z[:-1, 1:]) / 4
     _, qi_ = tree.query(np.column_stack([cx.ravel(), cy.ravel()]))
     rel_ = zc_ - ROADH[qi_].reshape(cx.shape)
@@ -505,6 +551,7 @@ def main():
            "service": 3.5, "track": 3.5, "path": 1.6, "trunk": 7, "living_street": 4,
            "footway": 1.8, "pedestrian": 3.0, "cycleway": 1.6, "steps": 1.6, "pedestrian_way": 2.5}
     UNPAVED = {"unpaved", "dirt", "ground", "gravel", "sand", "earth", "mud", "grass", "compacted", "fine_gravel"}
+    PAVES = {"paving_stones", "cobblestone", "sett", "unhewn_cobblestone", "paving_stones:30", "stone", "pavers"}
     minor_lines, minor_tight = [], []
     for w in minor:
         t = w["tags"]
@@ -520,6 +567,8 @@ def main():
             continue
         ok = shapely.contains_xy(corridor, samp[:, 0], samp[:, 1]) & (dmain > ROAD_HALF + 0.7)
         mat = "track" if (hw in ("track", "path") or t.get("surface", "") in UNPAVED) else "road_minor"
+        if mat == "road_minor" and (t.get("surface", "") in PAVES or hw in ("living_street", "pedestrian")):
+            mat = "road_pave"                                    # rues pavees (villes, places)
         if hw in ("footway", "pedestrian", "cycleway", "steps") and t.get("surface", "") not in UNPAVED:
             mat = "trottoir"
         wd = WID[hw]
@@ -1361,7 +1410,7 @@ def main():
         if r1_ <= r0_:
             continue
         sl_ = slice(r0_, r1_)
-        cls_t, off_t, area_t, keep_t = cls[sl_], offc[sl_], qarea[sl_], keep[sl_]
+        cls_t, off_t, area_t, keep_t = cls[sl_], offc[sl_], qarea[sl_], keep[sl_] & (offc[sl_] <= w_max)
         Q_ = [arr[sl_].reshape(-1, 3) for arr in (V0, V1, V2, V3)]
         # centres des cases (sert aux taches de foret et au bruit de touffes)
         cxc_ = (Q_[0][:, 0] + Q_[1][:, 0] + Q_[2][:, 0] + Q_[3][:, 0]).reshape(cls_t.shape) / 4.0

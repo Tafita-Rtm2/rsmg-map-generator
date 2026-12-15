@@ -21,7 +21,7 @@ import extras as ex3d
 TW = 2.4                     # metres par repetition des textures de mur et de toit
 FH = 2.8                     # hauteur d'un etage (m)
 WALL_MATS = ["wall_brick", "wall_terre", "wall_white", "wall_ochre", "wall_pink", "wall_green"]
-ROOF_MATS = ["roof_tile", "roof_tile_grey", "roof_tin", "roof_tin_rust"]
+ROOF_MATS = ["roof_tile", "roof_tile_grey", "roof_tin", "roof_tin_rust", "roof_thatch"]   # les 4 premiers : tirage normal ; le chaume est tire a part
 TRIM_MATS = ["trim_gris", "trim_jaune", "trim_blanc", "trim_brique"]
 OPENINGS = "ouvertures"      # atlas 4 x 4 : fenetres (ligne 0), portes-fenetres (1), portes (2), divers (3)
 NEW_MATS = WALL_MATS + ROOF_MATS + TRIM_MATS + [OPENINGS, "bois"]
@@ -92,10 +92,10 @@ def style_of(tags, kind, highland, rng):
     pick = lambda names, p: str(rng.choice(names, p=np.array(p) / np.sum(p)))
     if highland:
         wall = pick(WALL_MATS, [40, 17, 15, 14, 9, 5])
-        roof = pick(ROOF_MATS, [42, 14, 30, 14])
+        roof = pick(ROOF_MATS[:4], [42, 14, 30, 14])
     else:
         wall = pick(WALL_MATS, [16, 12, 30, 20, 12, 10])
-        roof = pick(ROOF_MATS, [14, 6, 52, 28])
+        roof = pick(ROOF_MATS[:4], [14, 6, 52, 28])
     if kind in ("church", "school"):
         wall = "wall_brick" if (kind == "church" and rng.random() < 0.6) else ("wall_ochre" if kind == "school" else "wall_white")
     if kind == "hangar":
@@ -103,12 +103,16 @@ def style_of(tags, kind, highland, rng):
     if kind == "hut":
         wall = pick(["wall_terre", "wall_brick", "wall_white"], [5, 3, 2])
         roof = pick(["roof_tin", "roof_tin_rust"], [4, 6])
+    if kind in ("house", "hut") and (wall == "wall_terre" or kind == "hut"):          # maisons en terre : toit de chaume (Hautes Terres surtout)
+        if rng.random() < (0.62 if highland else 0.30):
+            roof = "roof_thatch"
     mat = str(tags.get("building:material", tags.get("material", ""))).lower()
     wall = {"brick": "wall_brick", "mud": "wall_terre", "earth": "wall_terre", "adobe": "wall_terre",
             "concrete": "wall_white", "cement_block": "wall_white", "plaster": "wall_ochre"}.get(mat, wall)
     rm = str(tags.get("roof:material", "")).lower()
     roof = {"roof_tiles": "roof_tile", "tile": "roof_tile", "slate": "roof_tile_grey", "metal": "roof_tin",
-            "metal_sheet": "roof_tin", "tin": "roof_tin", "corrugated_iron": "roof_tin_rust"}.get(rm, roof)
+            "metal_sheet": "roof_tin", "tin": "roof_tin", "corrugated_iron": "roof_tin_rust", "thatch": "roof_thatch", "reed": "roof_thatch",
+            "grass": "roof_thatch", "straw": "roof_thatch", "leaves": "roof_thatch"}.get(rm, roof)
     if wall in ("wall_brick", "wall_terre"):
         trim = pick(TRIM_MATS, [45, 25, 30, 0])
     else:
@@ -254,7 +258,7 @@ class Maker:
             u, v = bx, -ax
             ctr = ax * (x0 + x1) / 2 + bx * (y0 + y1) / 2
             la, lb = (y1 - y0) / 2, (x1 - x0) / 2
-        pitch = 0.9 if roof.startswith("roof_tile") else 0.46
+        pitch = 0.9 if roof.startswith("roof_tile") else (1.05 if roof == "roof_thatch" else 0.46)
         rise = float(np.clip(lb * pitch, 0.5, 4.2))
         k = rise / lb
         U, V = np.array([u[0], u[1], 0.0]), np.array([v[0], v[1], 0.0])
