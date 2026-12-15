@@ -185,10 +185,17 @@ def fuel_station(x, y, z, ang):
         for b in (-3.0, 3.0):
             px, py = at(a, b)
             add("beton", box(px, py, z, ang, 0.25, 0.25, 5.0, 2.0))
-    for a in (-2.2, 2.2):
-        px, py = at(a, 0.0)
-        add("beton", box(px, py, z, ang, 1.4, 0.7, 0.18, 2.0))
-        add("jovena_pompe", skin_box(px, py, z + 0.18, ang, 0.38, 0.3, 1.6, big=(0, 0, 0.5, 1)))
+    for a in (-2.4, 2.4):                         # 4 pompes : 2 ilots x 2 files, avec bornes de protection aux extremites
+        for b in (-1.8, 1.8):
+            px, py = at(a, b)
+            add("beton", box(px, py, z, ang, 1.5, 0.75, 0.18, 2.0))
+            add("jovena_pompe", skin_box(px, py, z + 0.18, ang, 0.38, 0.3, 1.6, big=(0, 0, 0.5, 1)))
+            for ea in (-1.35, 1.35):
+                qx, qy = at(a + ea, b)
+                add("beton", box(qx, qy, z, ang, 0.1, 0.1, 0.85, 1.0))
+    for vb in (-3.0, 3.0):                         # events des cuves enterrees, derriere la boutique
+        vx, vy = at(2.5, vb - 7.5 if vb < 0 else vb - 7.5)
+        add("pole", cylinder(vx, vy, z, 3.4, 0.05, 0.05, 6))
     ox, oy = at(-1.0, -7.5)
     add("jovena_boutique", skin_box(ox, oy, z, ang, 3.5, 2.5, 3.0, big=(0, 0, 0.5, 1)))
     add("roof_tin", box(ox, oy, z + 3.0, ang, 3.9, 2.9, 0.2, 3.0))

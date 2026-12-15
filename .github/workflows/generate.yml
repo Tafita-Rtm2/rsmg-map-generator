@@ -36,6 +36,12 @@ on:
         type: choice
         options: ["oui", "non"]
         default: "oui"
+      fuel_km:
+        description: "Une station-service environ tous les N km, en plus de celles d'OpenStreetMap (0 = seulement OSM)"
+        default: "12"
+      pothole_depth:
+        description: "Profondeur des nids-de-poule (1 = normal, 1.5 = tres profonds, 0 = aucun)"
+        default: "1.0"
       grass:
         description: "Densite d'herbe (1 = dense, 0.5 = moitie, 2 = tres dense)"
         default: "1.0"
@@ -92,7 +98,7 @@ jobs:
         run: |
           EXTRA=""
           if [ -n "${{ inputs.start_lat }}" ] && [ -n "${{ inputs.start_lon }}" ]; then EXTRA="--start-lat ${{ inputs.start_lat }} --start-lon ${{ inputs.start_lon }}"; fi
-          python scripts/fetch_osm_dem.py --road "${{ inputs.road }}" --km-from "${{ inputs.km_from }}" --km-to "${{ inputs.km_to }}" --corridor "${{ inputs.corridor }}" --far "${{ inputs.far }}" $EXTRA --out work 2>&1 | tee -a run.log
+          python scripts/fetch_osm_dem.py --road "${{ inputs.road }}" --km-from "${{ inputs.km_from }}" --km-to "${{ inputs.km_to }}" --corridor "${{ inputs.corridor }}" --far "${{ inputs.far }}" --fuel-km "${{ inputs.fuel_km }}" --pothole-depth "${{ inputs.pothole_depth }}" $EXTRA --out work 2>&1 | tee -a run.log
 
       - name: Textures
         run: |

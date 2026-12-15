@@ -81,6 +81,8 @@ def main():
     ap.add_argument("--corridor", type=float, default=450, help="rayon OSM autour de la route : le relief couvre toutes les maisons")
     ap.add_argument("--villages", default="oui", choices=["oui", "non"], help="non = uniquement les batiments reels d'OSM")
     ap.add_argument("--house-detail", default="normal", choices=["leger", "normal", "ultra"])
+    ap.add_argument("--fuel-km", type=float, default=12.0, help="une station-service environ tous les N km en plus de celles d'OpenStreetMap (0 = seulement OSM)")
+    ap.add_argument("--pothole-depth", type=float, default=1.0, help="profondeur des nids-de-poule (1 = normal, 1.5 = tres profonds, 0 = aucun)")
     ap.add_argument("--far", type=float, default=2500, help="distance (m) du relief lointain visible (collines a l'horizon), sans arbres ni collision ; 0 = aucun")
     ap.add_argument("--terraces", default="oui", choices=["oui", "non"], help="rizieres en terrasses sur les pentes (relief en marches)")
     a = ap.parse_args()
@@ -451,12 +453,25 @@ def main():
     ph_noise = 0.5 + 0.5 * np.sin(S * 0.0071 + 1.3) * np.sin(S * 0.0023 + 0.4)      # zones de route degradee (nids-de-poule en grappes)
     ph_p = 0.03 + 0.20 * np.clip(ph_noise - 0.45, 0, 1) / 0.55
     pot = {}
+    pdm_ = float(a.pothole_depth)
     for i_ in range(2, n - 3):
-        if br_seg_[i_] or ph_rng.random() > ph_p[i_]:
+        if pdm_ <= 0 or br_seg_[i_] or ph_rng.random() > ph_p[i_]:
             continue
-        pot[i_] = [(ph_rng.uniform(-ROAD_HALF + 1.2, ROAD_HALF - 1.2), ph_rng.uniform(1.3, STEP - 1.3), ph_rng.uniform(0.3, 0.85),
-                    ph_rng.uniform(0.25, 0.65), ph_rng.uniform(0, 3.14), ph_rng.uniform(0.04, 0.14))
-                   for _ in range(int(ph_rng.choice([1, 2, 3], p=[0.55, 0.3, 0.15])))]
+        lst_h = []
+        for _ in range(int(ph_rng.choice([1, 2, 3], p=[0.55, 0.3, 0.15]))):
+            big_ = ph_rng.random() < 0.12                                  # gros nid-de-poule : plus large et nettement plus profond
+            pa_ = ph_rng.uniform(0.35, 0.95) * (1.35 if big_ else 1.0)
+            pb_ = ph_rng.uniform(0.30, 0.75) * (1.25 if big_ else 1.0)
+            dep_ = (ph_rng.uniform(0.07, 0.22) + (0.08 if big_ else 0.0)) * pdm_     # cuvette de 7 a 30 cm (avant : 4 a 14 cm)
+            ext_ = 1.45 * max(pa_, pb_)                                    # zone qui contient la cuvette + le bord casse
+            if ext_ > STEP / 2 - 0.25:
+                k_ = (STEP / 2 - 0.25) / ext_
+                pa_, pb_, ext_ = pa_ * k_, pb_ * k_, ext_ * k_
+            u0_ = ph_rng.uniform(-ROAD_HALF + ext_ + 0.15, ROAD_HALF - ext_ - 0.15)
+            t0_ = ph_rng.uniform(ext_ + 0.05, STEP - ext_ - 0.05)
+            lst_h.append((u0_, t0_, pa_, pb_, ph_rng.uniform(0, 3.14), dep_, ph_rng.uniform(0, 6.28), ph_rng.uniform(0, 6.28), ext_,
+                          dep_ > 0.11 and ph_rng.random() < 0.45))        # flaque d'eau dans les nids profonds
+        pot[i_] = lst_h
     sidx_ = np.arange(n)
     ri_all_ = np.concatenate([ri.ravel(), ri.ravel()])
     RF = RF[~np.isin(ri_all_, list(pot.keys()))]            # ces troncons de chaussee sont refaits en maillage fin (cuvettes reelles)
@@ -475,21 +490,32 @@ def main():
         Ff_ = np.stack([np.zeros(len(ring_), int), kf_ + 1, (kf_ + 1) % len(ring_) + 1], 1)
         A(mat_).add(Vf_, Vf_[:, :2] / scale_, Ff_)
 
-    NU_, NT_ = 24, 10
-    uu_ = np.linspace(-ROAD_HALF, ROAD_HALF, NU_ + 1)
+    uu0_ = np.linspace(-ROAD_HALF, ROAD_HALF, 13)               # grille grossiere (contient l'axe u = 0 : raccord exact avec le maillage voisin)
     n_pot = 0
     for i_, lst_ in pot.items():
-        tt_ = np.linspace(0, STEP, NT_ + 1)
-        U2_, T2_ = np.meshgrid(uu_, tt_)                    # lignes = along, colonnes = across
+        ul_ = list(uu0_)
+        tl_ = list(np.linspace(0, STEP, 6))
+        for h_ in lst_:                                          # maillage FIN autour de chaque trou : parois raides et fond plat
+            ul_ += list(np.linspace(h_[0] - h_[8], h_[0] + h_[8], 13))
+            tl_ += list(np.linspace(h_[1] - h_[8], h_[1] + h_[8], 13))
+        ul_ = np.unique(np.round(np.clip(ul_, -ROAD_HALF, ROAD_HALF), 4))
+        tl_ = np.unique(np.round(np.clip(tl_, 0, STEP), 4))
+        NU_, NT_ = len(ul_) - 1, len(tl_) - 1
+        U2_, T2_ = np.meshgrid(ul_, tl_)                    # lignes = along, colonnes = across
         sf_ = i_ + T2_ / STEP
         gx_, gy_, gz_ = road_at(sf_, U2_)
-        for (u0_, t0_, pa_, pb_, rot_, dep_) in lst_:
+        dd_ = np.zeros_like(gz_)                                  # creux (le plus profond l'emporte si deux trous se chevauchent)
+        lp_ = np.zeros_like(gz_)                                  # bords en relief
+        for (u0_, t0_, pa_, pb_, rot_, dep_, p1_, p2_, ext_, wat_) in lst_:
             du_, dt_ = U2_ - u0_, T2_ - t0_
-            xr_ = du_ * math.cos(rot_) + dt_ * math.sin(rot_)
-            yr_ = -du_ * math.sin(rot_) + dt_ * math.cos(rot_)
-            r2_ = (xr_ / pa_) ** 2 + (yr_ / pb_) ** 2
-            g_ = np.clip((1.0 - r2_) * 2.2, 0, 1)
-            gz_ = gz_ - dep_ * g_ * g_ * (3 - 2 * g_)
+            xr_ = (du_ * math.cos(rot_) + dt_ * math.sin(rot_)) / pa_
+            yr_ = (-du_ * math.sin(rot_) + dt_ * math.cos(rot_)) / pb_
+            ph_ = np.arctan2(yr_, xr_)
+            rr_ = np.hypot(xr_, yr_) / (1.0 + 0.10 * np.sin(3 * ph_ + p1_) + 0.05 * np.sin(5 * ph_ + p2_))   # contour irregulier
+            g_ = np.clip((1.0 - rr_) / 0.24, 0, 1)             # paroi raide sur les 24 % exterieurs, fond plat au milieu
+            dd_ = np.maximum(dd_, dep_ * g_ * g_ * (3 - 2 * g_))
+            lp_ = lp_ + 0.022 * np.exp(-((rr_ - 1.07) / 0.06) ** 2)   # bord d'asphalte casse en relief
+        gz_ = gz_ - dd_ + lp_
         Vp_ = np.stack([gx_, gy_, gz_], -1).reshape(-1, 3)
         UVp_ = np.stack([(U2_ + ROAD_HALF) / (2 * ROAD_HALF), (S[i_] + T2_) / 28.0], -1).reshape(-1, 2)
         a0_, b0_ = np.meshgrid(np.arange(NT_), np.arange(NU_), indexing="ij")
@@ -497,14 +523,21 @@ def main():
         q11_, q01_ = q10_ + 1, q00_ + 1
         Fp_ = np.concatenate([np.stack([q00_.ravel(), q10_.ravel(), q11_.ravel()], 1), np.stack([q00_.ravel(), q11_.ravel(), q01_.ravel()], 1)], 0)
         A("road_main").add(Vp_, UVp_, Fp_)
-        for (u0_, t0_, pa_, pb_, rot_, dep_) in lst_:        # fond du trou : terre humide sombre (visible seulement dans la cuvette)
-            th_ = np.linspace(0, 2 * np.pi, 13)[:-1]
-            lx_, ly_ = 0.62 * pa_ * np.cos(th_), 0.62 * pb_ * np.sin(th_)
-            uu2_ = u0_ + lx_ * math.cos(rot_) - ly_ * math.sin(rot_)
-            tt2_ = t0_ + lx_ * math.sin(rot_) + ly_ * math.cos(rot_)
-            rx_, ry_, rz_ = road_at(i_ + tt2_ / STEP, uu2_)
+        for (u0_, t0_, pa_, pb_, rot_, dep_, p1_, p2_, ext_, wat_) in lst_:
+            th_ = np.linspace(0, 2 * np.pi, 17)[:-1]
+            irr_ = 1.0 + 0.10 * np.sin(3 * th_ + p1_) + 0.05 * np.sin(5 * th_ + p2_)
             cx_, cy_, cz_ = road_at(np.array([i_ + t0_ / STEP]), np.array([u0_]))
-            fan("mud", np.array([cx_[0], cy_[0], cz_[0] - dep_ + 0.012]), np.stack([rx_, ry_, rz_ - dep_ + 0.012], 1)[::-1])   # ordre inverse : face visible vers le haut
+
+            def ring_(k_):
+                lx_, ly_ = k_ * irr_ * pa_ * np.cos(th_), k_ * irr_ * pb_ * np.sin(th_)
+                uu2_ = u0_ + lx_ * math.cos(rot_) - ly_ * math.sin(rot_)
+                tt2_ = t0_ + lx_ * math.sin(rot_) + ly_ * math.cos(rot_)
+                return road_at(i_ + tt2_ / STEP, uu2_)
+            rx_, ry_, rz_ = ring_(0.72)                          # fond du trou : terre humide sombre
+            fan("mud", np.array([cx_[0], cy_[0], cz_[0] - dep_ + 0.012]), np.stack([rx_, ry_, np.full_like(rx_, cz_[0] - dep_ + 0.012)], 1)[::-1])
+            if wat_:                                             # flaque : surface plane a mi-profondeur
+                wx_, wy_, wz_ = ring_(0.86)
+                fan("water_surface", np.array([cx_[0], cy_[0], cz_[0] - 0.45 * dep_]), np.stack([wx_, wy_, np.full_like(wx_, cz_[0] - 0.45 * dep_)], 1)[::-1])
             n_pot += 1
     # terre / gravats / sable sur la chaussee (taches irregulieres) + bandes de terre qui coupent la route, avec cailloux
     KIND.setdefault("boulder", "SOLID")
@@ -719,14 +752,11 @@ def main():
         if nd["tags"].get("amenity") == "fuel":
             fuel_xy.append(np.array(nd["pt"], float))
     placed_f = []
-    for fx_, fy_ in fuel_xy:
-        if any(np.hypot(fx_ - a_, fy_ - b_) < 40 for a_, b_ in placed_f):
-            continue
-        d_, i_ = tree.query([fx_, fy_])
-        if d_ > 90 or not shapely.contains_xy(corridor, fx_, fy_):
-            continue
+
+    def place_station(fx_, fy_, i_, dist_):
+        """Construit une station-service (dalle, soubassement, acces depuis la route, auvent, pompes, boutique, pylone prix)."""
         sd_ = 1.0 if (np.array([fx_, fy_]) - P[i_]) @ N[i_] >= 0 else -1.0
-        pos_ = P[i_] + N[i_] * sd_ * max(float(d_), 22.0)
+        pos_ = P[i_] + N[i_] * sd_ * max(float(dist_), 22.0)
         ang_s = float(heading[i_]) + (math.pi if sd_ > 0 else 0.0)      # le devant (+b) regarde la route, la boutique est derriere
         ax_s = np.array([math.cos(ang_s), math.sin(ang_s)])
         bx_s = np.array([-ax_s[1], ax_s[0]])
@@ -750,6 +780,57 @@ def main():
             A(fm_).add(*ex3d.merge(fp_))
         occupied.append(Polygon(cor_).buffer(1.0))
         placed_f.append((fx_, fy_))
+
+    for fx_, fy_ in fuel_xy:
+        if any(np.hypot(fx_ - a_, fy_ - b_) < 40 for a_, b_ in placed_f):
+            continue
+        d_, i_ = tree.query([fx_, fy_])
+        if d_ > 90 or not shapely.contains_xy(corridor, fx_, fy_):
+            continue
+        place_station(fx_, fy_, int(i_), float(d_))
+    n_osm_f = len(placed_f)
+
+    # stations ajoutees automatiquement : une environ tous les --fuel-km km (la ou OpenStreetMap n'en a pas), sur un terrain plat,
+    # loin des maisons, des ponts, des rivieres et des virages, du cote ou il y a de la place
+    if a.fuel_km > 0:
+        sp_f = max(int(a.fuel_km * 1000 / STEP), 40)
+        occ_t = shapely.STRtree(occupied) if occupied else None
+        have_ = [int(tree.query([x_, y_])[1]) for x_, y_ in placed_f]
+        tgt_ = sp_f // 2
+        while tgt_ < n - 12:
+            if any(abs(tgt_ - h_) < sp_f * 0.55 for h_ in have_):
+                tgt_ += sp_f
+                continue
+            best_ = None
+            for dj_ in range(0, int(sp_f * 0.35), 2):
+                for i_ in {tgt_ + dj_, tgt_ - dj_}:
+                    if i_ < 8 or i_ >= n - 8 or br_seg_[max(i_ - 4, 0):i_ + 5].any() or np.abs(curv[max(i_ - 4, 0):i_ + 5]).max() > 0.004:
+                        continue
+                    for sd_c in (1.0, -1.0):
+                        pc_ = P[i_] + N[i_] * sd_c * 26.0
+                        ac_ = float(heading[i_]) + (math.pi if sd_c > 0 else 0.0)
+                        axc_ = np.array([math.cos(ac_), math.sin(ac_)])
+                        bxc_ = np.array([-axc_[1], axc_[0]])
+                        cc_ = [pc_ - axc_ * 13 - bxc_ * 15, pc_ + axc_ * 13 - bxc_ * 15, pc_ + axc_ * 13 + bxc_ * 15, pc_ - axc_ * 13 + bxc_ * 15]
+                        if not all(shapely.contains_xy(corridor, q_[0], q_[1]) for q_ in cc_):
+                            continue
+                        poly_c = Polygon(cc_)
+                        if occ_t is not None and len(occ_t.query(poly_c, predicate="intersects")) > 0:
+                            continue
+                        gxc_ = np.array([pc_ + axc_ * a_ + bxc_ * b_ for a_ in (-12, 0, 12) for b_ in (-14, 0, 14)])
+                        hh_ = terrain_h(gxc_[:, 0], gxc_[:, 1])
+                        h0_ = terrain_h(gxc_[:, 0], gxc_[:, 1], carve=False)
+                        if np.max(h0_ - hh_) > 0.25:                 # lit de riviere : pas de station
+                            continue
+                        sc_ = float(hh_.max() - hh_.min()) + 0.004 * dj_
+                        if sc_ < 1.6 and (best_ is None or sc_ < best_[0]):
+                            best_ = (sc_, i_, pc_)
+                if best_ is not None and dj_ >= 6:
+                    break
+            if best_ is not None:
+                place_station(float(best_[2][0]), float(best_[2][1]), int(best_[1]), 26.0)
+                have_.append(int(best_[1]))
+            tgt_ += sp_f
     n_bus = 0
     for nd in osm["nodes"]:
         if nd["tags"].get("highway") == "bus_stop":
@@ -762,7 +843,7 @@ def main():
                 A("roof_tin").add(*rf_)
                 A("pole").add(*bd_)
                 n_bus += 1
-    print(f"stations-service : {len(placed_f)}, abribus : {n_bus}", flush=True)
+    print(f"stations-service : {len(placed_f)} (OSM {n_osm_f}, ajoutees {len(placed_f) - n_osm_f}), abribus : {n_bus}", flush=True)
     occ_tree = shapely.STRtree(occupied) if occupied else None
     exist_xy = np.array(house_centers) if house_centers else np.zeros((0, 2))
 
@@ -1230,6 +1311,25 @@ def main():
                     for fr_ in (-0.4, 0.1):
                         pc_ = c_ + dv_ * fr_ * STEP
                         A("beton").add(*ex3d.box(pc_[0], pc_[1], hm_ + 0.3, ang_, 0.2, 0.2, 0.55, 1.0))
+    for i0_, i1_ in bridges:                                   # details de pont : bordure interieure, joints de dilatation, culees
+        for i_ in range(i0_, i1_):
+            mp_ = (P[i_] + P[i_ + 1]) / 2
+            ang_ = math.atan2(P[i_ + 1, 1] - P[i_, 1], P[i_ + 1, 0] - P[i_, 0])
+            hm_ = float(min(ROADH[i_], ROADH[i_ + 1]))
+            for sd_ in (-1, 1):
+                c_ = mp_ + N[i_] * sd_ * (ROAD_HALF + 0.12)
+                A("beton").add(*ex3d.box(c_[0], c_[1], hm_ - 0.02, ang_, 2.6, 0.22, 0.2, 2.0))          # bordure de trottoir (chasse-roues)
+            if i_ == i0_ or i_ == i1_ - 1 or (i_ - i0_) % 3 == 0:                                   # joint de dilatation (bande sombre en travers)
+                jp_ = P[i_] if (i_ == i0_ or (i_ - i0_) % 3 == 0) else P[i_ + 1]
+                A("plaque_egout").add(*ex3d.box(jp_[0], jp_[1], hm_ + 0.062, ang_, 0.06, ROAD_HALF, 0.012, 1.0))
+        for ie_, sg_ in ((i0_, -1.0), (i1_, 1.0)):                                                      # culees : murs de soutenement aux deux extremites
+            e_ = P[ie_]
+            ge_ = math.atan2(P[min(ie_ + 1, n - 1), 1] - P[max(ie_ - 1, 0), 1], P[min(ie_ + 1, n - 1), 0] - P[max(ie_ - 1, 0), 0])
+            c_ = e_ + np.array([math.cos(ge_), math.sin(ge_)]) * sg_ * 0.6
+            zg_ = float(terrain_h(c_[0], c_[1], carve=False)) - 0.6
+            hh_ = float(ROADH[ie_]) - 0.05 - zg_
+            if hh_ > 0.3:
+                A("beton").add(*ex3d.box(c_[0], c_[1], zg_, ge_ + math.pi / 2, ROAD_HALF + 1.0, 0.6, hh_, 3.0))
     n_riv = 0
     for ln_, hw_, dp_, wt_ in rivers:
         smp_ = np.array([ln_.interpolate(s_).coords[0] for s_ in np.arange(0, ln_.length, 4.0)] + [ln_.coords[-1]])
