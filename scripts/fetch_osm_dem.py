@@ -346,7 +346,7 @@ def main():
     ap.add_argument("--road", default="RN1")
     ap.add_argument("--km-from", type=float, default=0)
     ap.add_argument("--km-to", type=float, default=20)
-    ap.add_argument("--corridor", type=float, default=600)
+    ap.add_argument("--corridor", type=float, default=450)
     ap.add_argument("--start-lat", type=float, default=None)
     ap.add_argument("--start-lon", type=float, default=None)
     ap.add_argument("--out", default="work")

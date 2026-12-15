@@ -16,8 +16,8 @@ on:
         default: "250"
         required: true
       corridor:
-        description: "Rayon des donnees OSM autour de la route (m)"
-        default: "600"
+        description: "Rayon des donnees OSM autour de la route (m). Taille de la carte ~ proportionnelle (300 = leger, 450 = equilibre, 600 = maximum)"
+        default: "450"
       villages:
         description: "Ajouter des maisons dans les villages peu cartographies (non = uniquement les batiments reels d'OSM)"
         type: choice
@@ -34,7 +34,10 @@ on:
       master_4k:
         description: "Creer les textures maitres en 4K (herbe, bord, terre) : permet un palier ultra et un meilleur rendu des paliers inferieurs (+5 min)"
         type: boolean
-        default: true
+        default: false
+      tiers:
+        description: "Paliers de textures a mettre dans le zip (chaque palier = un dossier de textures en plus). Moins = zip plus petit. Ex : low,medium"
+        default: "low,medium"
       quality:
         description: "Qualite : low (vieux telephones 2-3 Go), medium (recommande, la plupart des Android), high (telephones puissants, textures 2048)"
         default: "medium"
@@ -92,7 +95,7 @@ jobs:
         run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" --corridor "${{ inputs.corridor }}" --villages "${{ inputs.villages }}" --house-detail "${{ inputs.house_detail }}" 2>&1 | tee -a run.log
 
       - name: Export RSMG (native game format, single zip)
-        run: TEX_TIERS="low,medium,high$([ "${{ inputs.master_4k }}" = "true" ] && echo ,ultra)" TEX_QUALITY="${{ inputs.quality }}" COLLISION_M="${{ inputs.collision_m }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log
+        run: TEX_TIERS="${{ inputs.tiers }}$([ "${{ inputs.master_4k }}" = "true" ] && echo ,ultra)" TEX_QUALITY="${{ inputs.quality }}" COLLISION_M="${{ inputs.collision_m }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log
 
       - name: Cache Blender
         if: inputs.blender
