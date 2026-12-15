@@ -25,7 +25,9 @@ MAX_UNDER = 10**9       # buissons + herbe sur toute la carte (herbe dense au bo
 KEY = {"grass": "herbe", "laterite": "laterite", "rock": "roche", "forest": "sol_foret", "paddy": "riziere",
        "mud": "boue", "water": "eau", "shoulder": "bord", "road_main": "route", "road_minor": "route_sec",
        "track": "piste", "wall_white": "mur_blanc", "wall_ochre": "mur_ocre", "wall_pink": "mur_rose",
-       "wall_brick": "mur_brique", "wall_green": "mur_vert", "roof_tile": "toit_tuile", "roof_tin": "toit_tole"}
+       "wall_brick": "mur_brique", "wall_green": "mur_vert", "roof_tile": "toit_tuile", "roof_tin": "toit_tole",
+       "wall_terre": "mur_terre", "roof_tile_grey": "toit_tuile_grise", "roof_tin_rust": "toit_tole_rouillee",
+       "trim_gris": "beton_gris", "trim_jaune": "beton_jaune", "trim_blanc": "beton_blanc", "trim_brique": "beton_rouge"}
 # Profils de qualite (memoire GPU des textures, ce qui limite les telephones Android) : TEX_QUALITY = low | medium | high
 QUALITY = os.environ.get("TEX_QUALITY", "medium").lower()
 import texture_tiers as _tt
@@ -33,8 +35,7 @@ _G = _tt.TIER_GROUND
 GSIZE = _G.get(QUALITY, _G["medium"])
 TIERS = [t for t in os.environ.get("TEX_TIERS", "low,medium,high").split(",") if t.strip()]
 ROAD_SIZE = _tt.TIER_ROAD.get(QUALITY, (1024, 4096))
-TEXSIZE = {"road_main": ROAD_SIZE, "wall_white": (512, 512), "wall_ochre": (512, 512), "wall_pink": (512, 512),
-           "wall_brick": (512, 512), "wall_green": (512, 512), "roof_tile": (512, 512), "roof_tin": (512, 512),
+TEXSIZE = {"road_main": ROAD_SIZE,
            "road_minor": (512, 512), "track": (512, 512), "cable": (16, 16), "ligne": (16, 16), "water_surface": (256, 256), "pole": (512, 512), "beton": (512, 512), "bois": (512, 512), "trottoir": (512, 512)}
 for _k, _v in GSIZE.items():
     TEXSIZE[_k] = (_v, _v)
@@ -45,7 +46,7 @@ COLLISION_M = float(os.environ.get("COLLISION_M", "60"))
 # FAR = relief lointain visible mais sans collision. Il ne doit PAS s'appeler `_fake_` : le jeu traite ces objets comme des halos de
 # lampadaire (melange additif, opacite = nuit), donc le relief au-dela du couloir etait INVISIBLE le jour (bande etroite + falaises etirees).
 # `_nocol_` = pas de collision, rendu normal.
-PREFIX = {"GND": "_gencol_ground", "SOLID": "solid", "DECOR": "_fake_decor", "FAR": "_nocol_far"}
+PREFIX = {"GND": "_gencol_ground", "SOLID": "solid", "DECOR": "_nocol_decor", "DETAIL": "_nocol_detail", "FAR": "_nocol_far"}
 
 
 # ----------------------------------------------------------------------------- ecriture 3DS
@@ -133,7 +134,7 @@ def main():
                     seg.append(a_ + (b_ - a_) * (np.arange(k_)[:, None] / k_))
                 globals()["_rtree"] = cKDTree(np.vstack(seg + [R[-1:, :2]]) - np.array([ox, oy]))
             nfar = 0
-            for mat in [m_ for m_, d_ in data.items() if d_["kind"] == "GND"]:
+            for mat in [m_ for m_, d_ in data.items() if d_["kind"] in ("GND", "SOLID")]:   # murs lointains : sol sans collision aussi
                 d = data[mat]
                 V_ = np.array(d["v"], float).reshape(-1, 3)
                 F_ = np.array(d["f"], int).reshape(-1, 3)
@@ -141,7 +142,7 @@ def main():
                 far_ = _rtree.query(cen)[0] > COLLISION_M
                 if far_.any():
                     nfar += int(far_.sum())
-                    d2 = dict(d); d2["kind"] = "FAR"; d2["alias"] = mat
+                    d2 = dict(d); d2["kind"] = "FAR"; d2["alias"] = d.get("alias", mat)
                     d2["f"] = F_[far_].ravel().tolist()
                     data[mat + "#far"] = d2
                     d["f"] = F_[~far_].ravel().tolist()
@@ -149,7 +150,7 @@ def main():
         objects, vcount = [], 0          # objets en cours
         cur_parts, cur_v = [], 0
         out_objs = []
-        counters = {"GND": 0, "SOLID": 0, "DECOR": 0, "FAR": 0}
+        counters = {"GND": 0, "SOLID": 0, "DECOR": 0, "DETAIL": 0, "FAR": 0}
 
         def flush_obj(kind):
             nonlocal cur_parts, cur_v
@@ -166,7 +167,7 @@ def main():
             out_objs.append((nm, V, UV, F, fm, mats))
             cur_parts, cur_v = [], 0
 
-        for kind in ("GND", "SOLID", "DECOR", "FAR"):
+        for kind in ("GND", "SOLID", "DECOR", "DETAIL", "FAR"):
             for mat, d in data.items():
                 if d["kind"] != kind:
                     continue

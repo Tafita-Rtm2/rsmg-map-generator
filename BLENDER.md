@@ -24,4 +24,4 @@ Rien a faire dans Blender pour ca : il suffit de relancer Actions > Generate map
 
 ## Collision au sol en couloir (option `collision_m`, defaut 60)
 Seuls les triangles de sol a moins de `collision_m` metres de la route gardent la collision (`_gencol_ground`). Le relief plus loin reste
-visible (`_fake_decor`) mais le jeu ne l'indexe plus. `0` = tout le sol comme avant. Murs, maisons, poteaux gardent leur collision.
+visible (`_fake_decor`) mais le jeu ne l'indexe plus. `0` = tout le sol comme avant. Les murs, maisons et poteaux au-dela de cette distance sont visibles sans collision, comme le sol.

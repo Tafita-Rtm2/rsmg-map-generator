@@ -5,6 +5,7 @@ Les maillages sont ensuite assembles et exportes par Blender (scripts/blender_bu
 import argparse, math, os
 import numpy as np
 import shapely
+import shapely.affinity
 import mapbox_earcut as earcut
 from scipy.ndimage import gaussian_filter1d, map_coordinates
 from scipy.spatial import cKDTree
@@ -14,6 +15,7 @@ from shapely.ops import unary_union
 import atlas as atl
 from PIL import Image
 import extras as ex3d
+import houses as hs
 from common import transformers, load_json, save_json
 
 STEP = 5.0          # m entre deux stations le long de la route
@@ -76,6 +78,9 @@ def main():
     ap.add_argument("--grass-cap", type=int, default=60000)
     ap.add_argument("--tree-cap", type=int, default=9000)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--corridor", type=float, default=600, help="rayon OSM autour de la route : le relief couvre toutes les maisons")
+    ap.add_argument("--villages", default="oui", choices=["oui", "non"], help="non = uniquement les batiments reels d'OSM")
+    ap.add_argument("--house-detail", default="normal", choices=["leger", "normal", "ultra"])
     a = ap.parse_args()
     W = a.work
     rng = np.random.default_rng(a.seed)
@@ -147,7 +152,9 @@ def main():
         _, i = tree.query(np.asarray(xy, float).reshape(-1, 2))
         return np.minimum(i // TILE_ST, ntile - 1)
 
-    corridor = LineString(P[::3]).buffer(W_MAX - 15, cap_style=2)
+    w_max = max(W_MAX, a.corridor + 60)
+    offs_pos = OFFS_POS + [o for o in (360, 430, 520, 610, 710, 820, 940, 1060) if o <= w_max + 90]
+    corridor = LineString(P[::3]).buffer(w_max - 15, cap_style=2)
     shapely.prepare(corridor)
 
     # ------------------------------------------------------------------ occupation du sol OSM
@@ -172,8 +179,10 @@ def main():
         t = w["tags"]
         if "building" in t:
             p = poly_of(w)
-            if p is not None:
-                bways.append((p, t))
+            if p is None and len(w["pts"]) >= 3:          # contour non ferme dans OSM : on le ferme au lieu de le perdre
+                p = poly_of(dict(w, pts=list(w["pts"]) + [w["pts"][0]]))
+            if p is not None and t.get("building") != "no":
+                bways.append((p, t, w.get("id", len(bways))))
             continue
         if "waterway" in t and len(w["pts"]) >= 2:
             wd = {"river": 7, "canal": 4, "stream": 2.5}.get(t["waterway"], 1.5)
@@ -285,9 +294,9 @@ def main():
     for i0_, i1_ in bridges:
         fdit[max(i0_ - 4, 0):i1_ + 5] = 0.0
     DITCH["f"] = gaussian_filter1d(fdit, 3.0, mode="nearest")
-    offs = np.array([-o for o in OFFS_POS[::-1]] + OFFS_POS)
+    offs = np.array([-o for o in offs_pos[::-1]] + offs_pos)
     m = len(offs)
-    jskip = len(OFFS_POS) - 1
+    jskip = len(offs_pos) - 1
     OE = np.tile(offs, (n, 1))
     lim = np.where(np.abs(curv) > 1e-4, 0.8 / np.maximum(np.abs(curv), 1e-4), 1e9)
     lim = np.maximum(lim, 4.0)[:, None]
@@ -496,7 +505,7 @@ def main():
            "service": 3.5, "track": 3.5, "path": 1.6, "trunk": 7, "living_street": 4,
            "footway": 1.8, "pedestrian": 3.0, "cycleway": 1.6, "steps": 1.6, "pedestrian_way": 2.5}
     UNPAVED = {"unpaved", "dirt", "ground", "gravel", "sand", "earth", "mud", "grass", "compacted", "fine_gravel"}
-    minor_lines = []
+    minor_lines, minor_tight = [], []
     for w in minor:
         t = w["tags"]
         hw = t.get("highway", "")
@@ -538,121 +547,33 @@ def main():
                 Fv = np.concatenate([np.stack([2 * k, 2 * k + 2, 2 * k + 3], 1), np.stack([2 * k, 2 * k + 3, 2 * k + 1], 1)], 0)
                 A(mat).add(Vv, UVv, Fv)
                 minor_lines.append(LineString(r).buffer(wd / 2 + 1.5))
+                minor_tight.append(LineString(r).buffer(wd / 2 + 0.15))
             run = []
     U_minor = union(minor_lines)
 
     # ------------------------------------------------------------------ maisons
     highland = float(np.mean(ROADH)) > 900
-    WALLS_H = (["wall_brick"] * 4 + ["wall_ochre"] * 2 + ["wall_white"] * 2 + ["wall_pink"] + ["wall_green"])
-    WALLS_L = (["wall_white"] * 3 + ["wall_ochre"] * 2 + ["wall_pink"] * 2 + ["wall_green"] * 2 + ["wall_brick"] * 2)
-    for wm in set(WALLS_H + WALLS_L):
+    for wm in hs.WALL_MATS + hs.ROOF_MATS + hs.TRIM_MATS:
         KIND[wm] = "SOLID"
-    KIND["roof_tile"] = KIND["roof_tin"] = "SOLID"
+    KIND["bois"] = "SOLID"
+    KIND[hs.OPENINGS] = "DETAIL"
+    for m_ in hs.NEW_MATS + ["beton", "bois"]:
+        KIND[m_ + "#d"] = "DETAIL"                 # decors de facade : visibles, sans collision
+    maker = hs.Maker(terrain_h, highland)
+    maker.acc = A
+    NEAR_D, MID_D = {"leger": (35, 90), "normal": (60, 160), "ultra": (110, 300)}[a.house_detail]
 
-    def pick_mats(z):
-        hi = z > 900
-        wmat = str(rng.choice(WALLS_H if hi else WALLS_L))
-        tile_p = 0.55 if hi else 0.3
-        return wmat, ("roof_tile" if rng.random() < tile_p else "roof_tin")
+    def toward_road(c):
+        i_ = int(tree.query(c)[1])
+        v_ = P[i_] - c
+        d_ = float(np.hypot(*v_))
+        return v_ / max(d_, 1e-6), d_
 
-    def fix_out(V, F, center):
-        tri = V[F]
-        nrm = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-        cen = tri.mean(1) - center
-        flip = (nrm * cen).sum(1) < 0
-        F = F.copy()
-        F[flip] = F[flip][:, [0, 2, 1]]
-        return F
-
-    def add_house(ring, levels, wmat, rmat, style="gable"):
-        ring = np.asarray(ring, float)
-        k = len(ring)
-        hz = terrain_h(ring[:, 0], ring[:, 1])
-        base = float(hz.min())
-        bottom = base - 0.5
-        top = base + 3.0 * levels
-        p0, p1 = ring, np.roll(ring, -1, axis=0)
-        el = np.linalg.norm(p1 - p0, axis=1)
-        cum = np.concatenate([[0], np.cumsum(el)[:-1]])
-        V = np.zeros((k, 4, 3))
-        V[:, 0, :2], V[:, 1, :2], V[:, 2, :2], V[:, 3, :2] = p0, p1, p1, p0
-        V[:, 0, 2] = V[:, 1, 2] = bottom
-        V[:, 2, 2] = V[:, 3, 2] = top
-        UV = np.zeros((k, 4, 2))
-        UV[:, 0, 0] = UV[:, 3, 0] = cum / 4
-        UV[:, 1, 0] = UV[:, 2, 0] = (cum + el) / 4
-        UV[:, 0, 1] = UV[:, 1, 1] = (bottom - base) / 3
-        UV[:, 2, 1] = UV[:, 3, 1] = (top - base) / 3
-        e = np.arange(k) * 4
-        F = np.concatenate([np.stack([e, e + 1, e + 2], 1), np.stack([e, e + 2, e + 3], 1)], 0)
-        A(wmat).add(V.reshape(-1, 3), UV.reshape(-1, 2), F)
-        poly = Polygon(ring)
-        cen = np.array([ring[:, 0].mean(), ring[:, 1].mean(), (bottom + top) / 2])
-        rr = poly.minimum_rotated_rectangle
-        gable = False
-        if rr.geom_type == "Polygon" and poly.area / max(rr.area, 1e-6) > 0.6:
-            c4 = np.array(rr.exterior.coords)[:4]
-            e1, e2 = c4[1] - c4[0], c4[2] - c4[1]
-            l1, l2 = np.linalg.norm(e1), np.linalg.norm(e2)
-            if min(l1, l2) > 3.0:
-                gable = True
-                ctr = c4.mean(0)
-                if l1 >= l2:
-                    ax, bx, la, lb = e1 / l1, e2 / l2, l1 / 2, l2 / 2
-                else:
-                    ax, bx, la, lb = e2 / l2, e1 / l1, l2 / 2, l1 / 2
-        if style == "villa":
-            gable = False
-        if gable:
-            ov = 0.35
-            Aa, Bb = ax * (la + ov), bx * (lb + ov)
-            ze = top - 0.1
-            ridge = float(np.clip(lb * (0.72 if rmat == "roof_tile" else 0.42), 1.0, 3.6))
-
-            def pt(c, z):
-                return [c[0], c[1], z]
-            pPP, pMP = pt(ctr + Aa + Bb, ze), pt(ctr - Aa + Bb, ze)
-            pMM, pPM = pt(ctr - Aa - Bb, ze), pt(ctr + Aa - Bb, ze)
-            hip = style == "hip" and la > lb * 1.15
-            if hip:                                   # toit en croupe : 4 pans, faitage raccourci
-                rl = max(la - lb, 0.3)
-                rP, rM = pt(ctr + ax * rl, ze + ridge), pt(ctr - ax * rl, ze + ridge)
-                RVv = np.array([pPP, pMP, pMM, pPM, rP, rM])
-                RFv = np.array([[0, 1, 5], [0, 5, 4], [2, 3, 4], [2, 4, 5], [3, 0, 4], [1, 2, 5]])
-            else:
-                rP, rM = pt(ctr + Aa, ze + ridge), pt(ctr - Aa, ze + ridge)
-                RVv = np.array([pPP, pMP, rM, rP, pMM, pPM, rP, rM])
-                RFv = np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]])
-            RFv = fix_out(RVv, RFv, cen)
-            RUV = np.column_stack([((RVv[:, :2] - ctr) @ ax) / 3, ((RVv[:, :2] - ctr) @ bx) / 3])
-            A(rmat).add(RVv, RUV, RFv)
-            if not hip:
-                GV = np.array([pPM, pPP, rP, pMP, pMM, rM])
-                GF = fix_out(GV, np.array([[0, 1, 2], [3, 4, 5]]), cen)
-                GUV = np.column_stack([((GV[:, :2] - ctr) @ bx) / 4, (GV[:, 2] - base) / 3])
-                A(wmat).add(GV, GUV, GF)
-            ang_ = math.atan2(ax[1], ax[0])
-            if rmat == "roof_tile" and rng.random() < 0.55:      # cheminee en briques
-                cxp = ctr + ax * (la * 0.45)
-                A("wall_brick").add(*ex3d.box(cxp[0], cxp[1], ze + ridge * 0.55, ang_, 0.28, 0.28, 1.6, 1.5))
-            if levels >= 2 and rng.random() < 0.7:             # balcon a l'etage avec garde-corps
-                sd_ = 1 if rng.random() < 0.5 else -1
-                bc_ = ctr + bx * sd_ * (lb + 0.6)
-                A("wall_white").add(*ex3d.box(bc_[0], bc_[1], base + 2.9, ang_, la * 0.6, 0.6, 0.14, 2.0, bottom=True))
-                rc_ = ctr + bx * sd_ * (lb + 1.15)
-                A("wall_white").add(*ex3d.box(rc_[0], rc_[1], base + 3.04, ang_, la * 0.6, 0.04, 0.95, 2.0))
-        else:
-            idx = np.array(earcut.triangulate_float64(ring.astype(np.float64), np.array([k], dtype=np.uint32))).reshape(-1, 3)
-            RVv = np.column_stack([ring, np.full(k, top)])
-            RFv = fix_out(RVv, idx, cen)
-            A(rmat).add(RVv, ring / 3, RFv)
-            if style == "villa":                                       # acrotere autour du toit-terrasse
-                for q0_, q1_ in zip(ring, np.roll(ring, -1, axis=0)):
-                    ln_ = float(np.hypot(*(q1_ - q0_)))
-                    if ln_ > 0.3:
-                        mid_ = (q0_ + q1_) / 2
-                        A("wall_white").add(*ex3d.box(mid_[0], mid_[1], top, math.atan2(q1_[1] - q0_[1], q1_[0] - q0_[0]), ln_ / 2, 0.1, 0.6, 2.0))
-        return poly
+    def biggest(g_):
+        if g_.geom_type == "Polygon":
+            return g_
+        parts_ = [x for x in getattr(g_, "geoms", []) if x.geom_type == "Polygon"]
+        return max(parts_, key=lambda x: x.area) if parts_ else Polygon()
 
     def add_fence(c, ax, bx, ha, hb, to_road):
         """Mur de cloture en briques autour d'une maison (3 cotes + portail du cote de la route)."""
@@ -680,31 +601,57 @@ def main():
 
     house_centers = []
     occupied = []
-    n_osm = 0
+    n_osm = n_trim = n_moved = n_bad = 0
     mainline = LineString(P[::2])
-    for p, t in bways:
-        if p.area < 8 or p.area > 3000 or len(p.exterior.coords) > 60:
+    road_zone = mainline.buffer(SHOULDER + 0.35)
+    shapely.prepare(road_zone)
+    all_polys = np.array([b_[0] for b_ in bways], dtype=object)
+    all_tree = shapely.STRtree(all_polys) if len(bways) else None
+    tight_tree = shapely.STRtree(np.array(minor_tight, dtype=object)) if minor_tight else None
+    porches = []
+    for bi_, (p, t, uid) in enumerate(bways):
+        if p.area < 1.0:
+            n_bad += 1                        # moins de 1 m2 : erreur de saisie, rien a construire
             continue
+        # AUCUNE maison reelle n'est supprimee : si elle mord sur une route, on rogne la partie qui depasse, sinon on la recule.
+        cuts = [road_zone] if road_zone.intersects(p) else []
+        if tight_tree is not None:
+            cuts += [minor_tight[k_] for k_ in tight_tree.query(p, predicate="intersects")]
+        if cuts:
+            rest = biggest(p.difference(unary_union(cuts)))
+            if rest.area >= 0.6 * p.area:
+                p = rest
+                n_trim += 1
+            elif road_zone.intersects(p):
+                c_ = np.array([p.centroid.x, p.centroid.y])
+                i_ = int(tree.query(c_)[1])
+                side_ = 1.0 if (c_ - P[i_]) @ N[i_] >= 0 else -1.0
+                pts_ = np.array(p.exterior.coords)
+                push_ = SHOULDER + 0.6 - float(((pts_ - P[i_]) @ (N[i_] * side_)).min())
+                v_ = N[i_] * side_ * max(push_, 0.0)
+                p = shapely.affinity.translate(p, v_[0], v_[1])
+                n_moved += 1
         c = p.centroid
-        if not shapely.contains_xy(corridor, c.x, c.y):
-            continue
-        if p.distance(mainline) < 7.0 or (U_minor is not None and shapely.intersects(U_minor, p)):
-            continue          # pas de maison sur la route ni sur une piste
-        ring = np.array(orient(p, 1.0).exterior.coords)[:-1]
-        try:
-            lv = int(float(t.get("building:levels", "")))
-        except ValueError:
-            lv = int(rng.choice([1, 2, 3], p=[0.55, 0.35, 0.10]))
-        lv = int(np.clip(lv, 1, 6))
-        zc = float(terrain_h(c.x, c.y))
-        wmat, rmat = pick_mats(zc)
-        if t.get("building") in ("church", "school", "warehouse", "industrial", "commercial", "retail", "hospital"):
-            wmat, rmat = "wall_white", "roof_tin"
-        add_house(ring, lv, wmat, rmat)
+        c_ = np.array([c.x, c.y])
+        to_road, dist = toward_road(c_)
+        detail = 2 if dist <= NEAR_D else (1 if dist <= MID_D else 0)
+
+        def clear(zone, me=bi_):
+            if road_zone.intersects(zone) or any(zone.intersects(q_) for q_ in porches):
+                return False
+            if tight_tree is not None and len(tight_tree.query(zone, predicate="intersects")):
+                return False
+            return not any(k_ != me for k_ in all_tree.query(zone, predicate="intersects"))
+
+        porch = maker.build(p, t, uid, detail, to_road, clear)
+        if porch is not None:
+            porches.append(porch)
+            occupied.append(porch.buffer(1.0))
         occupied.append(p.buffer(2.0))
         house_centers.append((c.x, c.y))
         n_osm += 1
-    print(f"maisons OSM : {n_osm}", flush=True)
+    print(f"batiments OSM : {len(bways)} dans les donnees, {n_osm} construits ({n_trim} rognes au bord d'une route, "
+          f"{n_moved} recules, {n_bad} inexploitables)", flush=True)
 
     def orient_faces_up(V_, F_):
         tri_ = V_[F_]
@@ -785,7 +732,13 @@ def main():
     new_polys = []
     new_grid = {}
     n_new = 0
-    for geom, dens, ctr, rad in zones:
+    real_sizes = []
+    for p_, _t, _u in bways:
+        if 16 <= p_.area <= 120:
+            q_ = np.array(p_.minimum_rotated_rectangle.exterior.coords)[:3]
+            l1_, l2_ = np.hypot(*(q_[1] - q_[0])), np.hypot(*(q_[2] - q_[1]))
+            real_sizes.append((max(l1_, l2_) / 2, min(l1_, l2_) / 2))
+    for geom, dens, ctr, rad in (zones if a.villages == "oui" else []):
         zone_town = dens >= 11
         g = geom.intersection(corridor)
         if g.is_empty:
@@ -812,7 +765,10 @@ def main():
                     continue
             if not shapely.contains_xy(g, c[0], c[1]):
                 continue
-            la, lb = rng.uniform(2.8, 5.0), rng.uniform(2.2, 3.4)
+            if len(real_sizes) >= 20:
+                la, lb = real_sizes[int(rng.integers(len(real_sizes)))]
+            else:
+                la, lb = rng.uniform(2.8, 4.6), rng.uniform(2.1, 3.0)
             ax = np.array([math.cos(ang), math.sin(ang)])
             bx = np.array([-ax[1], ax[0]])
             ring = np.array([c - ax * la - bx * lb, c + ax * la - bx * lb, c + ax * la + bx * lb, c - ax * la + bx * lb])
@@ -828,20 +784,27 @@ def main():
             hh = terrain_h(ring[:, 0], ring[:, 1])
             if hh.max() - hh.min() > 2.2:
                 continue
-            wmat, rmat = pick_mats(float(hh.mean()))
-            lv = int(rng.choice([1, 2, 3], p=[0.55, 0.38, 0.07]) if highland else rng.choice([1, 2], p=[0.8, 0.2]))
-            style = str(rng.choice(["gable", "hip", "villa", "L"], p=[0.5, 0.17, 0.12 if highland or zone_town else 0.05, 0.21 if highland or zone_town else 0.28]))
-            if style == "villa":
-                lv = max(lv, 2)
-                rmat = "roof_tin"
-            add_house(ring, lv, wmat, rmat, "gable" if style == "L" else style)
-            if style == "L":                                           # aile perpendiculaire en L
-                wl_, wb_ = rng.uniform(1.8, 2.8), rng.uniform(1.6, 2.2)
+            to_road, dist = toward_road(c)
+            detail = 2 if dist <= NEAR_D else (1 if dist <= MID_D else 0)
+            shape_ = Polygon(ring)
+            if rng.random() < (0.25 if highland or zone_town else 0.18):   # plan en L
                 sg_ = 1 if rng.random() < 0.5 else -1
-                wc_ = c + ax * (la - wb_) * (-sg_) + bx * (lb + wl_ - 0.4)
-                ring_w = np.array([wc_ - bx * wl_ - ax * wb_, wc_ + bx * wl_ - ax * wb_, wc_ + bx * wl_ + ax * wb_, wc_ - bx * wl_ + ax * wb_])
-                if not (occ_tree is not None and len(occ_tree.query(Polygon(ring_w).buffer(1.0), predicate="intersects"))):
-                    add_house(ring_w, 1, wmat, rmat, "gable")
+                wing = Polygon([c + ax * sg_ * a_ + bx * b_ for a_, b_ in ((la * 0.05, lb - 0.1), (la, lb - 0.1), (la, lb + 2.2), (la * 0.05, lb + 2.2))])
+                u_ = biggest(shape_.union(wing))
+                if (occ_tree is None or not len(occ_tree.query(wing.buffer(0.8), predicate="intersects"))) and not road_zone.intersects(wing):
+                    shape_ = u_
+                    poly = shape_.buffer(1.5, join_style=2)
+
+            def clear(zone):
+                if road_zone.intersects(zone) or (U_minor is not None and U_minor.intersects(zone)):
+                    return False
+                if occ_tree is not None and len(occ_tree.query(zone, predicate="intersects")):
+                    return False
+                return not any(zone.intersects(q_) for q_ in near_new)
+
+            porch = maker.build(shape_, {}, int(rng.integers(1, 2 ** 60)), detail, to_road, clear)
+            if porch is not None:
+                poly = poly.union(porch.buffer(0.8))
             if rng.random() < 0.45:
                 tr_ = P[int(tree.query(c)[1])] - c
                 add_fence(c, ax, bx, la + 1.8, lb + 1.8, tr_ / max(float(np.hypot(*tr_)), 1e-6))
@@ -1142,7 +1105,7 @@ def main():
         t_ = nd["tags"]
         pt_ = np.array(nd["pt"], float)
         d_, i_ = tree.query(pt_)
-        if d_ > 70 or not shapely.contains_xy(corridor, pt_[0], pt_[1]):
+        if not shapely.contains_xy(corridor, pt_[0], pt_[1]):
             continue
         ang_ = float(heading[i_]) + (math.pi if (pt_ - P[i_]) @ N[i_] > 0 else 0.0)
         if t_.get("amenity") in ("atm", "bank", "money_transfer") or "mobile" in str(t_.get("shop", "")):
@@ -1161,6 +1124,23 @@ def main():
             if free_spot(pt_[0], pt_[1], 1.6):
                 put(ex3d.stall(pt_[0], pt_[1], float(terrain_h(pt_[0], pt_[1])), ang_, rng, charcoal=bool(rng.random() < 0.2)), pt_[0], pt_[1], 1.6)
                 n_stall += 1
+    for w_ in osm["ways"]:                                  # marches cartographies comme une surface
+        if w_["tags"].get("amenity") != "marketplace":
+            continue
+        mp_ = poly_of(w_)
+        if mp_ is None:
+            continue
+        i_ = int(tree.query([mp_.centroid.x, mp_.centroid.y])[1])
+        x0_, y0_, x1_, y1_ = mp_.bounds
+        made_ = 0
+        for gx_ in np.arange(x0_ + 2.0, x1_, 4.2):
+            for gy_ in np.arange(y0_ + 2.0, y1_, 4.2):
+                q_ = np.array([gx_, gy_]) + rng.normal(0, 0.3, 2)
+                if made_ < 250 and shapely.contains_xy(mp_, q_[0], q_[1]) and free_spot(q_[0], q_[1], 1.8):
+                    put(ex3d.stall(q_[0], q_[1], float(terrain_h(q_[0], q_[1])), float(heading[i_]) + (0 if rng.random() < 0.5 else math.pi),
+                                   rng, charcoal=bool(rng.random() < 0.2)), q_[0], q_[1], 1.8)
+                    n_stall += 1
+                    made_ += 1
     print(f"etals : {n_stall}, cash points : {n_cash}, piles de sacs : {n_sacks}", flush=True)
     atl_pages = borne_at.save(f"{W}/tex") + sign_at.save(f"{W}/tex") + ens_at.save(f"{W}/tex") + pub_at.save(f"{W}/tex")
     U_build = union(occupied + new_polys + [Point(a_, b_).buffer(c_ + 0.5) for a_, b_, c_ in extra_fp])
@@ -1493,6 +1473,8 @@ def main():
                            "v": np.round(Vt, 3).ravel().tolist(),
                            "uv": np.round(UV[used], 4).ravel().tolist(),
                            "f": invx.astype(int).tolist()}
+            if "#" in mat:
+                meshes[mat]["alias"] = mat.split("#")[0]
         save_json(f"{W}/tiles/tile_{t:02d}.json", meshes)
         tr = TR[ttile == t] if len(TR) else TR
         with open(f"{W}/tiles/tile_{t:02d}_trees.csv", "w") as f:

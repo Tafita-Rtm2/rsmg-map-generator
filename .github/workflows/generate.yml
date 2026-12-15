@@ -17,7 +17,17 @@ on:
         required: true
       corridor:
         description: "Rayon des donnees OSM autour de la route (m)"
-        default: "320"
+        default: "600"
+      villages:
+        description: "Ajouter des maisons dans les villages peu cartographies (non = uniquement les batiments reels d'OSM)"
+        type: choice
+        options: ["oui", "non"]
+        default: "oui"
+      house_detail:
+        description: "Detail des maisons : leger (telephones 2-3 Go), normal, ultra (telephones puissants)"
+        type: choice
+        options: ["leger", "normal", "ultra"]
+        default: "normal"
       grass:
         description: "Densite d'herbe (1 = dense, 0.5 = moitie, 2 = tres dense)"
         default: "1.0"
@@ -79,7 +89,7 @@ jobs:
           python scripts/textures.py work/tex $TS 2>&1 | tee -a run.log
 
       - name: Geometry (terrain, road, houses, villages, equipment, vegetation)
-        run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" 2>&1 | tee -a run.log
+        run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" --corridor "${{ inputs.corridor }}" --villages "${{ inputs.villages }}" --house-detail "${{ inputs.house_detail }}" 2>&1 | tee -a run.log
 
       - name: Export RSMG (native game format, single zip)
         run: TEX_TIERS="low,medium,high$([ "${{ inputs.master_4k }}" = "true" ] && echo ,ultra)" TEX_QUALITY="${{ inputs.quality }}" COLLISION_M="${{ inputs.collision_m }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log

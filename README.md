@@ -12,3 +12,11 @@ Le format est decrit dans `manifest.json` (dans l'archive). Donnees (c) OpenStre
 - `RN1_km0-20_RSMG.zip` / `.7z` : **format natif de Simulator MG** (cartes .map.txt + parties .3ds, trees.txt, arrets, trafic).
   Un seul zip, a plat : on tombe directement sur `<nom>.map.txt` et le dossier `<nom>/`. A extraire dans `RSMG/maps/`.
 - `RN1_km0-20.zip` / `.7z` : glTF (Blender), pour d'autres usages.
+
+## Maisons malgaches (scripts/houses.py, scripts/tex_houses.py)
+- Les murs suivent l'emprise reelle OSM ; tous les batiments des donnees sont construits (y compris les multipolygones).
+  Une maison qui mord sur une route est rognee ou reculee, jamais supprimee (seuls les contours de moins de 1 m2 sont ignores).
+- Etages : `height` / `building:levels` d'OSM, sinon estimation selon la surface et le type (OSM ne les donne souvent pas).
+- Portes, fenetres, volets, toits en tuiles ou tole, chainages, varangues, balcons, lucarnes ; eglises, ecoles, boutiques, halles.
+- Options du workflow : `corridor` (distance couverte, defaut 600 m), `villages` (non = batiments reels uniquement),
+  `house_detail` (leger / normal / ultra).

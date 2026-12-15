@@ -109,8 +109,9 @@ def build_tiles():
         objs = []
         for mat, d in data.items():
             kind = d["kind"]
-            culloff = mat.startswith("roof_")
-            ob = make_obj(f"{kind}_{mat}", d["v"], d["uv"], d["f"], get_mat(mat, cull=not culloff), smooth=(kind == "GND"))
+            base_ = d.get("alias", mat)
+            culloff = base_.startswith("roof_")
+            ob = make_obj(f"{kind}_{mat}", d["v"], d["uv"], d["f"], get_mat(base_, cull=not culloff), smooth=(kind == "GND"))
             objs.append(ob)
         if objs:
             export(os.path.join(OUT, "tiles", f"tile_{i:02d}.gltf"), objs)

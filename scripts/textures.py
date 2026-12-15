@@ -337,6 +337,7 @@ def finish_assets():
 
 
 def main():
+    import tex_houses
     if not USE_PH:
         texlib.build(OUT, SIZE)
         for k in ("euc", "round", "pine", "ravi", "bush"):
@@ -348,6 +349,7 @@ def main():
         bark("bark", (88, 70, 56), (120, 100, 80))
         bark("bark_light", (190, 180, 165), (150, 140, 125))
         user_assets()
+        tex_houses.build(OUT)
         try:
             import photo_tex
             photo_tex.apply(OUT, SIZE)          # vraies photos CC0 (ambientCG) + relief cuit ; sinon procedural
@@ -395,6 +397,7 @@ def main():
     for k in ("euc", "round", "pine", "ravi", "bush"):
         far(f"{k}", k)
     user_assets()
+    tex_houses.build(OUT)
     print("textures pretes :", len(os.listdir(OUT)), "fichiers", flush=True)
 
 
