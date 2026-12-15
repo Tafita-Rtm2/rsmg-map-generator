@@ -31,10 +31,11 @@ KEY = {"grass": "herbe", "laterite": "laterite", "rock": "roche", "forest": "sol
        "trim_gris": "beton_gris", "trim_jaune": "beton_jaune", "trim_blanc": "beton_blanc", "trim_brique": "beton_rouge"}
 # Profils de qualite (memoire GPU des textures, ce qui limite les telephones Android) : TEX_QUALITY = low | medium | high
 QUALITY = os.environ.get("TEX_QUALITY", "medium").lower()
+COMPRESS = os.environ.get("TEX_COMPRESS", "1") != "0"      # PNG indexes ultra compresses (carte ~200-300 Mo au lieu de ~800)
 import texture_tiers as _tt
 _G = _tt.TIER_GROUND
 GSIZE = _G.get(QUALITY, _G["medium"])
-TIERS = [t for t in os.environ.get("TEX_TIERS", "low,medium,high").split(",") if t.strip()]
+TIERS = [t for t in os.environ.get("TEX_TIERS", "").split(",") if t.strip()]
 ROAD_SIZE = _tt.TIER_ROAD.get(QUALITY, (1024, 4096))
 TEXSIZE = {"road_main": ROAD_SIZE,
            "road_minor": (512, 512), "road_pave": (512, 512), "track": (512, 512), "cable": (16, 16), "ligne": (16, 16), "water_surface": (256, 256), "pole": (512, 512), "beton": (512, 512), "bois": (512, 512), "trottoir": (512, 512)}
@@ -401,24 +402,13 @@ def main():
                 im.thumbnail((1024, 1024), Image.LANCZOS)
         else:
             im = im.resize(TEXSIZE.get(mat, (1024, 1024) if mat in GROUND else (512, 512)), Image.LANCZOS)
+        if COMPRESS and im.size[0] * im.size[1] >= 256 * 256:
+            # compression maximale : palette 256 couleurs adaptative + tramage (PNG indexe, 3 a 4 fois plus petit, lisible partout)
+            im = im.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG).convert("P")
         im.save(f"{base}/{name}/textures/{key}.png", optimize=True)
         _tex_mem[0] += im.size[0] * im.size[1] * 4 * 4 / 3 / 1048576.0       # RGBA + mipmaps
 
-    # nuit : variantes *_nuit.jpg (fenetres allumees) -> textures_nuit/ ; lights.txt (positions des lumieres)
-    os.makedirs(f"{base}/{name}/textures_nuit", exist_ok=True)
-    for mat, key in sorted(used_mats):
-        src = f"{W}/tex/{mat}_nuit.jpg"
-        if os.path.exists(src):
-            Image.open(src).convert("RGB").resize(TEXSIZE.get(mat, (512, 512)), Image.LANCZOS).save(f"{base}/{name}/textures_nuit/{key}.png", optimize=True)
-    if os.path.exists(f"{W}/lights.csv"):
-        _n = 0
-        with open(f"{base}/{name}/lights.txt", "w") as lf:
-            lf.write("# type x y z  (repere du jeu : x, z=hauteur, -y)  type = fenetre | lampadaire\n")
-            for ln in open(f"{W}/lights.csv").read().splitlines()[1:]:
-                ty_, lx, ly, lz = ln.split(",")
-                lf.write(f"{ty_} {float(lx) - ox:.2f} {float(ly) - oy:.2f} {float(lz):.2f}\n")
-                _n += 1
-        print(f"lights.txt : {_n} lumieres", flush=True)
+    # (mode nuit supprime : ni textures_nuit/ ni lights.txt)
 
     if TIERS:
         man = _tt.write_tiers(W, f"{base}/{name}", used_mats, None, QUALITY, TIERS, GROUND, 512)

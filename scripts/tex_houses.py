@@ -414,25 +414,7 @@ def build(out, seed=23):
     save(out, "trim_jaune", concrete(rng, (236, 188, 44)))
     save(out, "trim_blanc", concrete(rng, (232, 230, 222)))
     save(out, "trim_brique", concrete(rng, (158, 80, 52)))
-    st_ = rng.bit_generator.state
-    yy_, xx_ = np.mgrid[-1:1:256j, -1:1:256j]
-    rr_ = np.sqrt(xx_ ** 2 + yy_ ** 2)
-    g_ = np.clip(1 - rr_, 0, 1) ** 2.2                  # noir = rien ajoute (melange additif)
-    gl_ = np.stack([g_ * 255, g_ * 205, g_ * 120], -1).astype(np.uint8)
-    Image.fromarray(gl_).save(f"{out}/lumiere_nuit.jpg", quality=95)
-    openings(out, rng)
-    global NIGHT
-    NIGHT = True
-    rng.bit_generator.state = st_
-    openings(out, rng)
-    NIGHT = False
-    from PIL import Image as _I, ImageEnhance as _E
-    # le reste de l'atlas est assombri : seules les vitres restent vives (le jeu affiche cette texture sans eclairage la nuit)
-    im_ = _I.open(f"{out}/ouvertures_nuit.jpg").convert("RGB")
-    a_ = np.asarray(im_, float)
-    lit = (a_[..., 0] > 200) & (a_[..., 1] > 150) & (a_[..., 2] < 170)
-    a_ = np.where(lit[..., None], a_, a_ * 0.3)
-    _I.fromarray(a_.astype(np.uint8)).save(f"{out}/ouvertures_nuit.jpg", quality=92)
+    openings(out, rng)                                  # une seule texture (jour) ; plus de variante nuit
     print("[textures maisons] briques, enduits, tuiles, toles, portes et fenetres", flush=True)
 
 

@@ -50,8 +50,8 @@ on:
         type: boolean
         default: false
       tiers:
-        description: "Paliers de textures a mettre dans le zip (chaque palier = un dossier de textures en plus). Moins = zip plus petit. Ex : low,medium"
-        default: "low,medium"
+        description: "Paliers de textures EN PLUS dans le zip (vide = UNE seule texture, carte plus legere). Ex : low,medium"
+        default: ""
       quality:
         description: "Qualite : low (vieux telephones 2-3 Go), medium (recommande, la plupart des Android), high (telephones puissants, textures 2048)"
         default: "medium"
