@@ -42,6 +42,9 @@ on:
       pothole_depth:
         description: "Profondeur des nids-de-poule (1 = normal, 1.5 = tres profonds, 0 = aucun)"
         default: "1.0"
+      pad:
+        description: "Prolongement (m) du sol et de la route avant le depart et apres l'arrivee (0 = aucun, comme avant). Ex : 1000"
+        default: "0"
       grass:
         description: "Densite d'herbe (1 = dense, 0.5 = moitie, 2 = tres dense)"
         default: "1.0"
@@ -146,7 +149,7 @@ jobs:
           python scripts/textures.py work/tex $TS 2>&1 | tee -a run.log
 
       - name: Geometry (terrain, road, houses, villages, equipment, vegetation)
-        run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" --corridor "${{ inputs.corridor }}" --villages "${{ inputs.villages }}" --house-detail "${{ inputs.house_detail }}" --far "${{ inputs.far }}" --terraces "${{ inputs.terraces }}" --fuel-km "${{ inputs.fuel_km }}" --pothole-depth "${{ inputs.pothole_depth }}" 2>&1 | tee -a run.log
+        run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" --corridor "${{ inputs.corridor }}" --villages "${{ inputs.villages }}" --house-detail "${{ inputs.house_detail }}" --far "${{ inputs.far }}" --terraces "${{ inputs.terraces }}" --fuel-km "${{ inputs.fuel_km }}" --pothole-depth "${{ inputs.pothole_depth }}" --pad "${{ inputs.pad }}" 2>&1 | tee -a run.log
 
       - name: Export RSMG (native game format, single zip)
         run: TEX_TIERS="${{ inputs.tiers }}$([ "${{ inputs.master_4k }}" = "true" ] && echo ,ultra)" TEX_QUALITY="${{ inputs.quality }}" COLLISION_M="${{ inputs.collision_m }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log

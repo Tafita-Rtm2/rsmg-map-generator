@@ -85,7 +85,7 @@ def main():
     ap.add_argument("--house-detail", default="normal", choices=["leger", "normal", "ultra"])
     ap.add_argument("--fuel-km", type=float, default=12.0, help="une station-service environ tous les N km en plus de celles d'OpenStreetMap (0 = seulement OSM)")
     ap.add_argument("--pothole-depth", type=float, default=1.0, help="profondeur des nids-de-poule (1 = normal, 1.5 = tres profonds, 0 = aucun)")
-    ap.add_argument("--pad", type=float, default=1000, help="prolongement (m) de la route ET du sol avant le depart et apres l'arrivee : plus de bord de carte ni de falaise etiree derriere le bus (0 = aucun)")
+    ap.add_argument("--pad", type=float, default=0, help="prolongement (m) de la route ET du sol avant le depart et apres l'arrivee : plus de bord de carte ni de falaise etiree derriere le bus (0 = aucun)")
     ap.add_argument("--far", type=float, default=2500, help="distance (m) du relief lointain visible (collines a l'horizon), sans arbres ni collision ; 0 = aucun")
     ap.add_argument("--terraces", default="oui", choices=["oui", "non"], help="rizieres en terrasses sur les pentes (relief en marches)")
     a = ap.parse_args()
