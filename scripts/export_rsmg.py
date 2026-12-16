@@ -402,8 +402,14 @@ def main():
     for mat, key in sorted(used_mats):
         src = f"{W}/tex/{mat}.jpg"
         if not os.path.exists(src):
+            src = f"{W}/tex/{mat}.png"                      # palette des PNJ / vehicules (props_pal) : PNG sans perte
+        if not os.path.exists(src):
             continue
         im = Image.open(src).convert("RGB")
+        if mat == "props_pal":
+            im.save(f"{base}/{name}/textures/{key}.png", optimize=True)
+            _tex_mem[0] += im.size[0] * im.size[1] * 4 * 4 / 3 / 1048576.0
+            continue
         if mat.startswith(("borne_", "panneau_", "jovena_", "cm_", "cashpoint", "sac_charbon", "marchandise", "bache")):
             if max(im.size) > 1024:
                 im.thumbnail((1024, 1024), Image.LANCZOS)
@@ -422,6 +428,10 @@ def main():
         for t_, v_ in man["tiers"].items():
             print(f"[palier {t_}] dossier {v_['dir']} : ~{v_['gpu_mb_estimate']} Mo GPU", flush=True)
     print(f"[qualite {QUALITY}] memoire textures estimee en GPU : {_tex_mem[0]:.0f} Mo" + ("  (>250 Mo : lourd pour les petits telephones, utiliser quality=low)" if _tex_mem[0] > 250 else ""), flush=True)
+
+    # placements des PNJ / vehicules (texte : type x y angle) : deja integres a la geometrie, fournis pour un affichage par instances cote jeu
+    if os.path.exists(f"{W}/props_placements.txt"):
+        open(f"{base}/{name}/props_placements.txt", "w").write(open(f"{W}/props_placements.txt").read())
 
     # apercu : vue du dessus de la route et des arrets
     pv = Image.new("RGB", (256, 256), (15, 23, 41))

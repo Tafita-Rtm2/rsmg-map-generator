@@ -17,6 +17,7 @@ from PIL import Image
 import extras as ex3d
 import houses as hs
 import commerce as cm
+import props as pr
 from common import transformers, load_json, save_json
 
 STEP = 5.0          # m entre deux stations le long de la route
@@ -88,6 +89,8 @@ def main():
     ap.add_argument("--pad", type=float, default=0, help="prolongement (m) de la route ET du sol avant le depart et apres l'arrivee : plus de bord de carte ni de falaise etiree derriere le bus (0 = aucun)")
     ap.add_argument("--far", type=float, default=2500, help="distance (m) du relief lointain visible (collines a l'horizon), sans arbres ni collision ; 0 = aucun")
     ap.add_argument("--terraces", default="oui", choices=["oui", "non"], help="rizieres en terrasses sur les pentes (relief en marches)")
+    ap.add_argument("--props", default="normal", choices=["non", "leger", "normal", "dense"], help="PNJ, gendarmes, voitures gareess, camionnettes, tuk-tuk (ultra legers, une seule palette de couleurs)")
+    ap.add_argument("--gend-km", type=float, default=8.0, help="un poste de gendarmerie environ tous les N km (0 = aucun)")
     a = ap.parse_args()
     W = a.work
     rng = np.random.default_rng(a.seed)
@@ -1198,7 +1201,11 @@ def main():
             return False
         return not any(np.hypot(x_ - e_[0], y_ - e_[1]) < e_[2] + r_ for e_ in extra_fp)
 
-    def put(parts_, x_, y_, r_):
+    prop_sites = []                                    # (type, x, y, rayon) des commerces / etals : les PNJ et vehicules s'y rattachent
+
+    def put(parts_, x_, y_, r_, tag=None):
+        if tag:
+            prop_sites.append((tag, float(x_), float(y_), float(r_), len(extra_fp)))
         for m_, plist_ in parts_.items():
             if m_ not in KIND:
                 KIND[m_] = "DECOR" if m_ == "bache" else "SOLID"
@@ -1218,7 +1225,7 @@ def main():
                     ang_ = float(heading[ii_]) + (math.pi if sd_ > 0 else 0.0)
                     if free_spot(q_[0], q_[1], 1.6):
                         z_ = float(terrain_h(q_[0], q_[1]))
-                        put(cm.stall_pro(q_[0], q_[1], z_, ang_, rng, kind=("charbon" if rng.random() < 0.3 else None)), q_[0], q_[1], 1.9)
+                        put(cm.stall_pro(q_[0], q_[1], z_, ang_, rng, kind=("charbon" if rng.random() < 0.3 else None)), q_[0], q_[1], 1.9, tag="stall")
                         n_stall += 1
                         made += 1
                 if made:
@@ -1230,7 +1237,7 @@ def main():
                     q2_ = P[max(i_ - 4, 0)] + N[max(i_ - 4, 0)] * sd_ * 8.0
                     if rng.random() < 0.4 and free_spot(q2_[0], q2_[1], 2.0):
                         put(ex3d.sack_pile(q2_[0], q2_[1], float(terrain_h(q2_[0], q2_[1])), float(heading[max(i_ - 4, 0)]), rng,
-                                           int(rng.integers(4, 8))), q2_[0], q2_[1], 2.0)
+                                           int(rng.integers(4, 8))), q2_[0], q2_[1], 2.0, tag="sacks")
                         n_sacks += 1
             if rng.random() < 0.4:                     # epicerie / grossiste / hotely / pharmacie... avec vitrines garnies et enseigne
                 sd_ = 1 if rng.random() < 0.5 else -1
@@ -1245,11 +1252,11 @@ def main():
                     ang_c_ = float(heading[ish_]) + (math.pi if sd_ > 0 else 0.0)
                     z_c_ = float(terrain_h(q_[0], q_[1]))
                     if kind_ == "G":
-                        put(cm.grossiste(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 7.5)
+                        put(cm.grossiste(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 7.5, tag="gros")
                     elif kind_ == "H":
-                        put(cm.hotely(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 6.0)
+                        put(cm.hotely(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 6.0, tag="shop")
                     else:
-                        put(cm.epicerie(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_, kind=kind_), q_[0], q_[1], 4.6)
+                        put(cm.epicerie(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_, kind=kind_), q_[0], q_[1], 4.6, tag="shop")
                     n_stall += 1
             i_ += int(rng.integers(30, 70))             # un groupe tous les 150-350 m
     # marches / cash points / commerces references par OpenStreetMap
@@ -1270,11 +1277,11 @@ def main():
                     q_ = pt_ + np.array([gx_ * 4.2, gy_ * 4.2]) + rng.normal(0, 0.3, 2)
                     if free_spot(q_[0], q_[1], 1.8):
                         put(cm.stall_pro(q_[0], q_[1], float(terrain_h(q_[0], q_[1])), float(heading[i_]) + (0 if rng.random() < 0.5 else math.pi),
-                                         rng, kind=("charbon" if rng.random() < 0.2 else None)), q_[0], q_[1], 1.9)
+                                         rng, kind=("charbon" if rng.random() < 0.2 else None)), q_[0], q_[1], 1.9, tag="mkt")
                         n_stall += 1
         elif "shop" in t_ and tree.query(pt_)[0] > 8.0:
             if free_spot(pt_[0], pt_[1], 1.6):
-                put(cm.stall_pro(pt_[0], pt_[1], float(terrain_h(pt_[0], pt_[1])), ang_, rng, kind=("charbon" if rng.random() < 0.2 else None)), pt_[0], pt_[1], 1.9)
+                put(cm.stall_pro(pt_[0], pt_[1], float(terrain_h(pt_[0], pt_[1])), ang_, rng, kind=("charbon" if rng.random() < 0.2 else None)), pt_[0], pt_[1], 1.9, tag="mkt")
                 n_stall += 1
     for w_ in osm["ways"]:                                  # marches cartographies comme une surface
         if w_["tags"].get("amenity") != "marketplace":
@@ -1290,10 +1297,169 @@ def main():
                 q_ = np.array([gx_, gy_]) + rng.normal(0, 0.3, 2)
                 if made_ < 250 and shapely.contains_xy(mp_, q_[0], q_[1]) and free_spot(q_[0], q_[1], 1.8):
                     put(cm.stall_pro(q_[0], q_[1], float(terrain_h(q_[0], q_[1])), float(heading[i_]) + (0 if rng.random() < 0.5 else math.pi),
-                                     rng, kind=("charbon" if rng.random() < 0.2 else None)), q_[0], q_[1], 1.9)
+                                     rng, kind=("charbon" if rng.random() < 0.2 else None)), q_[0], q_[1], 1.9, tag="mkt")
                     n_stall += 1
                     made_ += 1
     print(f"etals : {n_stall}, cash points : {n_cash}, piles de sacs : {n_sacks}", flush=True)
+
+    # --- PNJ, gendarmes, voitures gareess, camionnettes, tuk-tuk : modeles ULTRA legers (une seule palette de couleurs, voir props.py)
+    LVL = {"non": 0.0, "leger": 0.5, "normal": 1.0, "dense": 1.8}[a.props]
+    if LVL > 0 and pr.available():
+        prng = np.random.default_rng(a.seed + 4242)              # flux aleatoire a part : le reste de la carte ne change pas
+        pr.save_palette(f"{W}/tex")
+        KIND[pr.PAL] = "DECOR"                                   # personnes et carrosseries : visibles, SANS collision
+        KIND[pr.PAL_COL] = "SOLID"                               # boite de collision unique cachee dans chaque vehicule
+        km_len = (n * STEP) / 1000.0
+        cap_npc, cap_veh = int(LVL * 16 * km_len) + 6, int(LVL * 6 * km_len) + 3
+        cnt = {"npc": 0, "veh": 0, "gend": 0, "post": 0}
+        plog = []
+
+        def emit(mat_, mesh_):
+            A(mat_).add(*mesh_)
+
+        def free_for(x_, y_, own_=None, r_=0.4, min_axis=5.5):
+            if tree.query([x_, y_])[0] < min_axis or not shapely.contains_xy(corridor, x_, y_):
+                return False
+            if U_build is not None and shapely.intersects(U_build, Point(x_, y_).buffer(r_)):
+                return False
+            if inside(U_water, x_, y_):
+                return False
+            for k_, e_ in enumerate(extra_fp):
+                if k_ != own_ and np.hypot(x_ - e_[0], y_ - e_[1]) < e_[2] * 0.9 + r_:
+                    return False
+            return True
+
+        def toward_road_ang(x_, y_):
+            i_ = int(tree.query([x_, y_])[1])
+            return math.atan2(P[i_, 1] - y_, P[i_, 0] - x_), i_
+
+        def add_person(x_, y_, ang_, name_=None, own_=None):
+            if cnt["npc"] >= cap_npc or not free_for(x_, y_, own_):
+                return False
+            nm_ = name_ or pr.person_name(prng, ["homme_gris", "femme", "homme_rouge", "ouvrier", "homme_ps1", "femme", "homme_gris"])
+            emit(pr.PAL, pr.place(nm_, x_, y_, float(terrain_h(x_, y_)), ang_))
+            cnt["npc"] += 1
+            plog.append(f"{nm_} {x_:.1f} {y_:.1f} {ang_:.2f}")
+            return True
+
+        def add_vehicle(name_, x_, y_, ang_, own_=None):
+            if cnt["veh"] >= cap_veh:
+                return False
+            L_, Wd_ = pr.size(name_)[0], pr.size(name_)[1]
+            c_, s_ = math.cos(ang_), math.sin(ang_)
+            cor_ = [(x_ + c_ * da_ - s_ * db_, y_ + s_ * da_ + c_ * db_) for da_, db_ in ((-L_ / 2, -Wd_ / 2), (L_ / 2, -Wd_ / 2), (L_ / 2, Wd_ / 2), (-L_ / 2, Wd_ / 2))]
+            rect_ = Polygon(cor_)
+            if not shapely.contains(corridor, rect_) or (U_build is not None and shapely.intersects(U_build, rect_.buffer(0.3))):
+                return False
+            if any(tree.query([cx_, cy_])[0] < 5.2 for cx_, cy_ in cor_) or inside(U_water, x_, y_):
+                return False
+            for k_, e_ in enumerate(extra_fp):
+                if k_ != own_ and np.hypot(x_ - e_[0], y_ - e_[1]) < e_[2] + max(L_, Wd_) / 2 - 0.5:
+                    return False
+            pr.add_vehicle(lambda m_, mesh_: emit(m_, mesh_), name_, x_, y_, ang_, terrain_h)
+            extra_fp.append((x_, y_, max(L_, Wd_) / 2))
+            cnt["veh"] += 1
+            plog.append(f"{name_} {x_:.1f} {y_:.1f} {ang_:.2f}")
+            return True
+
+        def side_spot(i_, sd_, off_):
+            return P[i_] + N[i_] * sd_ * off_
+
+        # 1) clients devant les etals / commerces / sacs de charbon, camionnettes devant les grossistes, tuk-tuk pres des marches
+        done_tk = 0
+        for tag_, sx_, sy_, sr_, own_ in prop_sites:
+            ang_r_, i_r_ = toward_road_ang(sx_, sy_)
+            vx_, vy_ = math.cos(ang_r_), math.sin(ang_r_)
+            if tag_ in ("stall", "mkt") and prng.random() < (0.5 if tag_ == "stall" else 0.3) * LVL:
+                for _k in range(int(prng.integers(1, 3))):
+                    if tag_ == "stall":
+                        d_, l_ = float(prng.uniform(2.3, 3.2)), float(prng.uniform(-1.3, 1.3))
+                        px_, py_ = sx_ + vx_ * d_ - vy_ * l_, sy_ + vy_ * d_ + vx_ * l_
+                        add_person(px_, py_, ang_r_ + math.pi + float(prng.normal(0, 0.5)) if prng.random() < 0.5 else ang_r_ + math.pi, own_=own_)
+                    else:
+                        t_ = float(prng.uniform(0, 2 * math.pi))
+                        add_person(sx_ + 2.4 * math.cos(t_), sy_ + 2.4 * math.sin(t_), t_ + math.pi, own_=own_)
+            elif tag_ == "shop" and prng.random() < 0.6 * LVL:
+                for _k in range(int(prng.integers(1, 3))):
+                    d_, l_ = float(prng.uniform(4.6, 5.4)), float(prng.uniform(-2.0, 2.0))
+                    add_person(sx_ + vx_ * d_ - vy_ * l_, sy_ + vy_ * d_ + vx_ * l_, ang_r_ + math.pi + float(prng.normal(0, 0.6)), own_=own_)
+            elif tag_ == "sacks" and prng.random() < 0.7 * LVL:
+                add_person(sx_ + vx_ * 1.9, sy_ + vy_ * 1.9, ang_r_ + math.pi, own_=own_)
+            elif tag_ == "gros":
+                sd_g_ = 1 if (np.array([sx_, sy_]) - P[i_r_]) @ N[i_r_] > 0 else -1
+                for _k in range(int(prng.integers(1, 3))):
+                    if prng.random() < 0.85 * min(LVL, 1.3):
+                        nm_ = ["sprinter_2019", "iveco", "sprinter_2005", "iveco", "sprinter_2019"][int(prng.integers(5))]
+                        al_ = float(prng.uniform(-6.5, 6.5))
+                        j_ = int(np.clip(i_r_ + round(al_ / STEP), 0, n - 2))
+                        q_ = side_spot(j_, sd_g_, 7.3 + float(prng.uniform(0, 0.4)))
+                        add_vehicle(nm_, q_[0], q_[1], float(heading[j_]) + (math.pi if sd_g_ > 0 else 0.0), own_=own_)
+                if prng.random() < 0.3 * LVL:                       # un soudeur qui travaille devant le depot
+                    add_person(sx_ + vx_ * 4.2, sy_ + vy_ * 4.2 + 3.0, ang_r_, name_="soudeur", own_=own_)
+            if tag_ in ("stall", "mkt") and done_tk < cap_veh and prng.random() < 0.18 * LVL:
+                sd_t_ = 1 if (np.array([sx_, sy_]) - P[i_r_]) @ N[i_r_] > 0 else -1
+                q_ = side_spot(i_r_, sd_t_, 6.9)
+                if add_vehicle("tuktuk", q_[0], q_[1], float(heading[i_r_]) + (math.pi if sd_t_ > 0 else 0.0)):
+                    done_tk += 1
+
+        # 2) dans les villages : voitures / taxis-brousse gareess en bord de route, passants sur l'accotement
+        for i0_, i1_ in runs(gaussian_filter1d(settle.astype(float), 8) > 0.4, 100):
+            i_ = i0_ + int(prng.integers(4, 20))
+            while i_ < i1_ - 2:
+                sd_ = 1 if prng.random() < 0.5 else -1
+                if prng.random() < 0.55 * LVL:
+                    nm_ = str(prng.choice(["renault4", "renault4", "tuktuk", "tuktuk", "sprinter_2005", "sprinter_2019", "voiture_panne", "iveco"]))
+                    q_ = side_spot(i_, sd_, 7.2)
+                    add_vehicle(nm_, q_[0], q_[1], float(heading[i_]) + (math.pi if sd_ > 0 else 0.0))
+                i_ += int(prng.integers(22, 55))
+            i_ = i0_ + int(prng.integers(2, 12))
+            while i_ < i1_ - 2:
+                if prng.random() < 0.6 * LVL:
+                    sd_ = 1 if prng.random() < 0.5 else -1
+                    fw_ = float(heading[i_]) + (0.0 if prng.random() < 0.5 else math.pi)
+                    for k_ in range(int(prng.integers(1, 4))):
+                        j_ = min(i_ + k_, n - 2)
+                        q_ = side_spot(j_, sd_, float(prng.uniform(5.7, 6.5)))
+                        add_person(q_[0], q_[1], fw_ + float(prng.normal(0, 0.15)))
+                i_ += int(prng.integers(7, 18))
+
+        # 3) postes de gendarmerie : batiment + enseigne + drapeau, barriere rayee en bordure, cones, 2 gendarmes qui regardent passer les vehicules
+        if a.gend_km > 0:
+            km_ = float(prng.uniform(0.4, 0.9)) * a.gend_km
+            while km_ * 1000.0 < (n - 20) * STEP:
+                base_ = int(km_ * 1000.0 / STEP)
+                placed_ = False
+                for dj_ in sorted(range(-45, 46), key=lambda v_: abs(v_)):
+                    j_ = base_ + dj_
+                    if not (15 < j_ < n - 15) or placed_:
+                        continue
+                    for sd_ in ((1, -1) if prng.random() < 0.5 else (-1, 1)):
+                        q_ = side_spot(j_, sd_, 12.4)
+                        if not free_spot(q_[0], q_[1], 5.2):
+                            continue
+                        ang_c_ = float(heading[j_]) + (math.pi if sd_ > 0 else 0.0)
+                        emat_, euv_ = ens_at.add(lambda w_, h_: atl.draw_panneau(w_, h_, "GENDARMERIE", "gend", "NATIONALE"))
+                        KIND[emat_] = "SOLID"
+                        put(pr.gendarmerie(q_[0], q_[1], float(terrain_h(q_[0], q_[1])), ang_c_, prng, emat_, euv_, terrain_h), q_[0], q_[1], 6.2)
+                        b_ = side_spot(j_, sd_, 6.1)
+                        for m_, plist_ in pr.checkpoint_items(b_[0], b_[1], float(heading[j_]), terrain_h, prng, sd_).items():
+                            for mesh_ in plist_:
+                                emit(m_, mesh_)
+                        face_ = float(heading[j_]) - sd_ * math.pi / 2                # les gendarmes regardent la route
+                        for off_ in (-1.4, 1.2):
+                            g_ = side_spot(j_, sd_, 7.0) + np.array([math.cos(heading[j_]), math.sin(heading[j_])]) * off_
+                            emit(pr.PAL, pr.place("gendarme", g_[0], g_[1], float(terrain_h(g_[0], g_[1])), face_))
+                            cnt["gend"] += 1
+                            plog.append(f"gendarme {g_[0]:.1f} {g_[1]:.1f} {face_:.2f}")
+                        cnt["post"] += 1
+                        placed_ = True
+                        break
+                km_ += float(prng.uniform(0.75, 1.25)) * a.gend_km
+        with open(f"{W}/props_placements.txt", "w") as f_:
+            f_.write("# type x y angle (repere de la carte, avant du modele = angle) - PNJ / gendarmes / vehicules deja integres a la geometrie\n")
+            f_.write("\n".join(plog) + "\n")
+        tri_ = sum(1 for _ in plog)
+        print(f"props : {cnt['npc']} passants/clients, {cnt['gend']} gendarmes dans {cnt['post']} postes, {cnt['veh']} vehicules (plafonds {cap_npc} / {cap_veh})", flush=True)
     atl_pages = borne_at.save(f"{W}/tex") + sign_at.save(f"{W}/tex") + ens_at.save(f"{W}/tex") + pub_at.save(f"{W}/tex")
     U_build = union(occupied + new_polys + [Point(a_, b_).buffer(c_ + 0.5) for a_, b_, c_ in extra_fp])
 

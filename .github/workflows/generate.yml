@@ -39,6 +39,14 @@ on:
       fuel_km:
         description: "Une station-service environ tous les N km, en plus de celles d'OpenStreetMap (0 = seulement OSM)"
         default: "12"
+      props:
+        description: "PNJ, gendarmes, voitures garees, camionnettes, tuk-tuk (modeles ultra legers, une seule palette de couleurs, sans collision sur les personnes) : non / leger / normal / dense"
+        type: choice
+        options: ["normal", "leger", "dense", "non"]
+        default: "normal"
+      gend_km:
+        description: "Un poste de gendarmerie (avec 2 gendarmes au bord de la route) environ tous les N km (0 = aucun)"
+        default: "8"
       pothole_depth:
         description: "Profondeur des nids-de-poule (1 = normal, 1.5 = tres profonds, 0 = aucun)"
         default: "1.0"
@@ -149,7 +157,7 @@ jobs:
           python scripts/textures.py work/tex $TS 2>&1 | tee -a run.log
 
       - name: Geometry (terrain, road, houses, villages, equipment, vegetation)
-        run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" --corridor "${{ inputs.corridor }}" --villages "${{ inputs.villages }}" --house-detail "${{ inputs.house_detail }}" --far "${{ inputs.far }}" --terraces "${{ inputs.terraces }}" --fuel-km "${{ inputs.fuel_km }}" --pothole-depth "${{ inputs.pothole_depth }}" --pad "${{ inputs.pad }}" 2>&1 | tee -a run.log
+        run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" --corridor "${{ inputs.corridor }}" --villages "${{ inputs.villages }}" --house-detail "${{ inputs.house_detail }}" --far "${{ inputs.far }}" --terraces "${{ inputs.terraces }}" --fuel-km "${{ inputs.fuel_km }}" --pothole-depth "${{ inputs.pothole_depth }}" --pad "${{ inputs.pad }}" --props "${{ inputs.props }}" --gend-km "${{ inputs.gend_km }}" 2>&1 | tee -a run.log
 
       - name: Export RSMG (native game format, single zip)
         run: TEX_TIERS="${{ inputs.tiers }}$([ "${{ inputs.master_4k }}" = "true" ] && echo ,ultra)" TEX_QUALITY="${{ inputs.quality }}" COLLISION_M="${{ inputs.collision_m }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log

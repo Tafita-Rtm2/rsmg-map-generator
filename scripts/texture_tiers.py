@@ -55,6 +55,9 @@ def write_tiers(W, out_dir, used_mats, key, default_tier, tiers, ground_set, sma
         for mat, k in sorted(used_mats):
             src = f"{W}/tex/{mat}.jpg"
             if not os.path.exists(src):
+                ref = f"{out_dir}/textures/{k}.png"          # palette des PNJ / vehicules : copiee telle quelle dans chaque palier
+                if os.path.exists(ref) and t != default_tier:
+                    shutil.copyfile(ref, f"{out_dir}/{d}/{k}.png")
                 continue
             tiered = mat in TIER_GROUND[t] or mat == "road_main"
             if tiered:
