@@ -123,6 +123,7 @@ def main():
     RIGHT = np.column_stack([T[:, 1], -T[:, 0]])
     used_mats = set()
     traffic_no = 0
+    traffic_objs = []          # tous les chemins de trafic : ecrits dans un seul fichier, lu des le depart
     trees_all = []
     for t in man["tiles"]:
         ti = t["index"]
@@ -204,7 +205,7 @@ def main():
                 FF = np.column_stack([k, k + 1, k + 1])
                 traffic_no += 1
                 first = out_objs[0][5][0] if out_objs else "route"
-                out_objs.append((f"Car1_{traffic_no:03d}", VV, None, FF, np.zeros(len(FF), int), [first]))
+                traffic_objs.append((f"Car1_{traffic_no:03d}", VV, None, FF, np.zeros(len(FF), int), [first]))
 
         # regroupement en fichiers part_cNN_KK.3ds
         fileno, cur, tris = 0, [], 0
@@ -312,6 +313,11 @@ def main():
             f.write("\n".join(lines) + "\n")
 
     # trafic
+    # Fichier hors tuiles (pas de "part_cNN") : en mode tuiles le jeu ne lit les chemins que dans les fichiers charges au depart.
+    if traffic_objs:
+        mats = list(dict.fromkeys(m for o in traffic_objs for m in o[5]))
+        with open(f"{tiles_dir}/part_traffic.3ds", "wb") as f:
+            f.write(write3ds(mats, traffic_objs))
     os.makedirs(f"{tiles_dir}/aivehicles", exist_ok=True)
     open(f"{tiles_dir}/aivehicles/Car1.txt", "w").write(
         "[automatic_setup]\nenabled=1\nreverse=0\nloop=0\n\n[from_3d]\nreadFrom3D=1\nprefix=Car1\nmaxPathsToCheck=999\n\n"
