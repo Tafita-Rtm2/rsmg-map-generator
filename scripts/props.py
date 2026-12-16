@@ -1,8 +1,8 @@
 """PNJ, gendarmes, voitures, camionnettes et tuk-tuk ULTRA LEGERS (maillages fabriques par tools/props_bake.py + tools/props_pack.py).
 
 Principe anti-alourdissement :
-  * UNE seule texture pour tout (assets/props/palette.png, 256 x 256 = quelques Ko) : chaque triangle est plaque sur UNE case de couleur ;
-  * modeles de 200 a 800 triangles, sommets soudes quand deux triangles voisins ont la meme couleur ;
+  * UNE seule texture pour tout (assets/props/palette.png, atlas indexe 256 couleurs) : chaque modele a sa mini texture (96 a 160 px) ;
+  * modeles de 200 a 1000 triangles, geometrie partagee entre les variantes de tenue ;
   * les personnes n'ont AUCUNE collision ; un vehicule n'a qu'une boite simple, cachee dans la carrosserie (pas de collision par piece) ;
   * budgets (nombre de PNJ / vehicules) par option `props` : leger / normal / dense.
 Toutes les fonctions renvoient (V, UV, F) dans le repere de la carte (x = est, y = nord, z = altitude), avant du modele = direction `ang`.
@@ -19,7 +19,7 @@ _DATA = {}
 _CACHE = {}
 
 PEOPLE = ["homme_gris", "femme", "homme_rouge", "ouvrier", "homme_ps1"]
-PEOPLE_VARIANTS = {"homme_gris": 3, "femme": 3, "homme_rouge": 3, "ouvrier": 1, "homme_ps1": 3}
+PEOPLE_VARIANTS = {"homme_gris": 0, "femme": 0, "homme_rouge": 2, "ouvrier": 0, "homme_ps1": 2}
 CARS = ["renault4", "voiture_panne", "sprinter_2019", "iveco"]
 
 
@@ -36,47 +36,36 @@ def available():
 
 
 def save_palette(outdir):
-    """Ecrit la texture unique des PNJ / vehicules (PNG sans perte ; export_rsmg la lit telle quelle)."""
+    """Ecrit l'atlas unique des PNJ / vehicules (PNG indexe 256 couleurs, tel quel ; export_rsmg ne le retouche pas)."""
     os.makedirs(outdir, exist_ok=True)
-    Image.open(os.path.join(DIR, "palette.png")).convert("RGB").save(os.path.join(outdir, PAL + ".png"), optimize=True)
-
-
-def cell_uv(cell):
-    _load()
-    m = _DATA["meta"]
-    per = m["atlas"] // m["cell"]
-    y, x = divmod(int(cell), per)
-    u = (x * m["cell"] + m["cell"] / 2) / m["atlas"]
-    v = 1.0 - (y * m["cell"] + m["cell"] / 2) / m["atlas"]
-    return u, v
+    import shutil
+    shutil.copyfile(os.path.join(DIR, "palette.png"), os.path.join(outdir, PAL + ".png"))
 
 
 def named_uv(name):
+    """Couleur unie nommee (drapeau, cones, barriere...) : un point au centre de sa case dans l'atlas."""
     _load()
-    return cell_uv(_DATA["meta"]["named"][name])
+    m = _DATA["meta"]
+    x, y = m["named"][name]
+    W, H = m["atlas"]
+    return (x + 0.5) / W, 1.0 - (y + 0.5) / H
 
 
 def asset(name):
-    """-> (V metres z haut avant +x, UV, F) avec sommets soudes par (position, couleur)."""
+    """-> (V metres z haut avant +x, UV atlas, F). Geometrie partagee entre les variantes de tenue : seule la zone de texture change."""
     if name in _CACHE:
         return _CACHE[name]
     _load()
-    z = _DATA["z"]
-    V = z[name + "__V"].astype(float) / 100.0
-    F = z[name + "__F"].astype(int)
-    cell = z[name + "__cell"].astype(int)
-    key, Vo, UVo, Fo = {}, [], [], []
-    for f, c in zip(F, cell):
-        tri = []
-        for vi in f:
-            k = (int(vi), int(c))
-            if k not in key:
-                key[k] = len(Vo)
-                Vo.append(V[vi])
-                UVo.append(cell_uv(c))
-            tri.append(key[k])
-        Fo.append(tri)
-    _CACHE[name] = (np.array(Vo), np.array(UVo), np.array(Fo))
+    z, meta = _DATA["z"], _DATA["meta"]
+    a = meta["assets"][name]
+    b = a["base"]
+    V = z[b + "__V"].astype(float) / 100.0
+    F = z[b + "__F"].astype(int)
+    uv = z[b + "__UV"].astype(float) / 65535.0
+    x0, y0, w, h = a["rect"]
+    W, H = meta["atlas"]
+    UV = np.column_stack([(x0 + uv[:, 0] * w) / W, 1.0 - (y0 + uv[:, 1] * h) / H])
+    _CACHE[name] = (V, UV, F)
     return _CACHE[name]
 
 

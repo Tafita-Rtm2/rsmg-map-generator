@@ -6,7 +6,10 @@ def _factor(mat):
     f = getattr(mat, "baseColorFactor", None)
     if f is None:
         return np.array([1.0, 1.0, 1.0])
-    f = np.asarray(f, float).ravel()[:3]
+    raw = np.asarray(f).ravel()[:3]
+    if raw.dtype.kind in "ui":                      # facteur stocke en octets 0..255 ([1,1,1] = presque noir, pas blanc)
+        return raw.astype(float) / 255.0
+    f = raw.astype(float)
     return f / 255.0 if f.max() > 1.0 else f
 
 
@@ -15,6 +18,17 @@ def _color_at(mesh, idx, pts):
     vis = mesh.visual
     mat = getattr(vis, "material", None)
     n = len(pts)
+    if mat is not None:                              # vitres (transparentes ou nommees) : teinte sombre bleutee, jamais blanc
+        nm = (getattr(mat, "name", "") or "").lower()
+        fa = getattr(mat, "baseColorFactor", None)
+        alpha = None
+        if fa is not None:
+            fa = np.asarray(fa).ravel()
+            if len(fa) > 3:
+                alpha = float(fa[3]) / (255.0 if fa.dtype.kind in "ui" else (255.0 if fa.max() > 1.0 else 1.0))
+        if any(k in nm for k in ("vitre", "glass", "verre", "window", "pare", "windshield", "lunette")) or \
+                str(getattr(mat, "alphaMode", "") or "").upper() == "BLEND" or (alpha is not None and alpha < 0.92):
+            return np.tile([42.0, 56.0, 68.0], (n, 1))
     fac = _factor(mat) if mat is not None else np.ones(3)
     base = np.tile(fac * 255.0, (n, 1))
     img = getattr(mat, "baseColorTexture", None) if mat is not None else None

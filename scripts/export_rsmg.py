@@ -405,11 +405,12 @@ def main():
             src = f"{W}/tex/{mat}.png"                      # palette des PNJ / vehicules (props_pal) : PNG sans perte
         if not os.path.exists(src):
             continue
-        im = Image.open(src).convert("RGB")
+        im = Image.open(src)
         if mat == "props_pal":
             im.save(f"{base}/{name}/textures/{key}.png", optimize=True)
             _tex_mem[0] += im.size[0] * im.size[1] * 4 * 4 / 3 / 1048576.0
             continue
+        im = im.convert("RGB")
         if mat.startswith(("borne_", "panneau_", "jovena_", "cm_", "cashpoint", "sac_charbon", "marchandise", "bache")):
             if max(im.size) > 1024:
                 im.thumbnail((1024, 1024), Image.LANCZOS)
