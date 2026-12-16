@@ -85,6 +85,7 @@ def main():
     ap.add_argument("--house-detail", default="normal", choices=["leger", "normal", "ultra"])
     ap.add_argument("--fuel-km", type=float, default=12.0, help="une station-service environ tous les N km en plus de celles d'OpenStreetMap (0 = seulement OSM)")
     ap.add_argument("--pothole-depth", type=float, default=1.0, help="profondeur des nids-de-poule (1 = normal, 1.5 = tres profonds, 0 = aucun)")
+    ap.add_argument("--pad", type=float, default=1000, help="prolongement (m) de la route ET du sol avant le depart et apres l'arrivee : plus de bord de carte ni de falaise etiree derriere le bus (0 = aucun)")
     ap.add_argument("--far", type=float, default=2500, help="distance (m) du relief lointain visible (collines a l'horizon), sans arbres ni collision ; 0 = aucun")
     ap.add_argument("--terraces", default="oui", choices=["oui", "non"], help="rizieres en terrasses sur les pentes (relief en marches)")
     a = ap.parse_args()
@@ -111,6 +112,16 @@ def main():
 
     # ------------------------------------------------------------------ axe de la route
     P = np.array(road["pts"], float)
+    # PROLONGEMENT : la route continue en ligne droite avant le depart et apres l'arrivee (sol, accotements, vegetation, relief identiques).
+    # Sans ca, la bande de terrain s'arretait net au km 0 : falaise a la texture etiree juste derriere le bus.
+    PADK = int(max(a.pad, 0) / STEP) if len(P) > 30 else 0
+    if PADK > 0:
+        d0_ = P[12] - P[0]
+        d1_ = P[-1] - P[-13]
+        d0_ /= max(float(np.hypot(*d0_)), 1e-9)
+        d1_ /= max(float(np.hypot(*d1_)), 1e-9)
+        P = np.vstack([P[0] - d0_ * STEP * np.arange(PADK, 0, -1)[:, None], P, P[-1] + d1_ * STEP * np.arange(1, PADK + 1)[:, None]])
+        print(f"prolongement de la route : {PADK * STEP:g} m avant le depart et apres l'arrivee", flush=True)
     P = np.column_stack([gaussian_filter1d(P[:, 0], 2.0, mode="nearest"),
                          gaussian_filter1d(P[:, 1], 2.0, mode="nearest")])
     n = len(P)
@@ -1089,8 +1100,8 @@ def main():
     km0_ = int(road["km_from"])
     borne_at = atl.Atlas("borne", 256, 512)
     n_bor = 0
-    for km_ in range(1, int(S[-1] / 1000) + 1):
-        i_ = int(np.argmin(np.abs(S - km_ * 1000)))
+    for km_ in range(1, int((S[-1] - 2 * PADK * STEP) / 1000) + 1):
+        i_ = int(np.argmin(np.abs(S - (PADK * STEP + km_ * 1000))))
         q_ = P[i_] - N[i_] * 7.0
         mat_, uv_ = borne_at.add(lambda w_, h_, kk=km0_ + km_: atl.draw_borne(w_, h_, code_, town_a, kk, seed=kk))
         KIND[mat_] = "SOLID"
@@ -1651,10 +1662,10 @@ def main():
     with open(f"{W}/route.csv", "w") as f:
         f.write("x,y,z,km\n")
         for i in range(n):
-            f.write(f"{P[i, 0]:.2f},{P[i, 1]:.2f},{ROADH[i] + 0.0:.2f},{S[i] / 1000:.3f}\n")
+            f.write(f"{P[i, 0]:.2f},{P[i, 1]:.2f},{ROADH[i] + 0.0:.2f},{(S[i] - PADK * STEP) / 1000:.3f}\n")
     save_json(f"{W}/manifest.json", {
         "road": road["road"], "km_from": road["km_from"], "km_to": road["km_to"],
-        "origin_latlon": road["origin"], "step_m": STEP, "stations": n,
+        "origin_latlon": road["origin"], "step_m": STEP, "stations": n, "pad_stations": PADK,
         "tile_length_m": TILE_ST * STEP, "tiles": tiles_meta,
         "kinds": KIND})
     print(f"termine : {ntile} troncons", flush=True)

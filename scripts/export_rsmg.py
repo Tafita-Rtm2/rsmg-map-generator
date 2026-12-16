@@ -117,6 +117,7 @@ def main():
     rng = np.random.default_rng(5)
 
     n = len(R)
+    PAD = int(man.get("pad_stations", 0))          # stations de prolongement avant le depart et apres l'arrivee (scenerie seulement)
     T = np.gradient(R[:, :2], axis=0)
     T /= np.maximum(np.hypot(T[:, 0], T[:, 1]), 1e-9)[:, None]
     RIGHT = np.column_stack([T[:, 1], -T[:, 0]])
@@ -326,7 +327,7 @@ def main():
         i0 = max(j - 1, 0)
         dx, dz = R[j, 0] - R[i0, 0], -(R[j, 1] - R[i0, 1])
         return math.degrees(math.atan2(dx, dz))
-    i0 = min(10, n - 1)
+    i0 = min(10 + PAD, n - 1)
     x, z, y = game_pos(i0)
     open(f"{base}/{name}/spawnpoints.txt", "w").write(
         f"# Point de depart de la carte {name}\nDepart {x:.2f} {y + 0.5:.2f} {z:.2f} {heading(i0):.1f}\n")
@@ -352,7 +353,7 @@ def main():
             if not (is_bus or is_place):
                 continue
             d, i = tree.query(nd["pt"])
-            if not (5 < i < n - 5):
+            if not (PAD + 5 < i < n - PAD - 5):
                 continue
             if is_bus and d <= BUS_D:
                 cand.append((0, int(i), tg.get("name") or f"Arret km {float(man['km_from']) + R[int(i), 3]:.1f}"))
@@ -365,14 +366,14 @@ def main():
         seen.add(nm)
         taken.append(i)
         stops.append((nm, i))
-    stops.append((f"Fin km {man['km_to']:g}", n - 6))
+    stops.append((f"Fin km {man['km_to']:g}", n - PAD - 6))
     # UN POINT DE DEPART TOUS LES 2 A 4,5 KM (espacement variable), du point 0 a la fin : poses exactement sur la voie de droite de la route principale
     # (position = point de l'axe + 1,75 m, cap = sens de la route), proposes dans le choix du depart de la carte.
     km_arr = R[:, 3]
     k_ = float(rng.uniform(1.5, 3.5))                 # espacement VARIABLE (2 a 4,5 km), pas toujours 3 km
-    while k_ < km_arr[-1] - 0.3:
+    while k_ < km_arr[n - PAD - 1] - 0.3:
         j_ = int(np.argmin(np.abs(km_arr - k_)))
-        if 5 < j_ < n - 6:
+        if PAD + 5 < j_ < n - PAD - 6:
             stops.append((f"Depart km {float(man['km_from']) + k_:.1f}", j_))
         k_ += float(rng.uniform(2.0, 4.5))
     stops.sort(key=lambda s: s[1])
