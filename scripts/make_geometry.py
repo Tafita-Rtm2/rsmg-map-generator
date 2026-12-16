@@ -660,6 +660,17 @@ def main():
         KIND[m_ + "#d"] = "DETAIL"                 # decors de facade : visibles, sans collision
     maker = hs.Maker(terrain_h, highland)
     maker.acc = A
+    ens_at = atl.Atlas("enseigne", 512, 128)          # enseignes des commerces (devantures des maisons de village + commerces de bord de route)
+    sign_cache = {}
+
+    def sign_cb(txt_):
+        if txt_ not in sign_cache:
+            m_, uv_ = ens_at.add(lambda w_, h_, tt=txt_: atl.draw_panneau(w_, h_, tt, "shop"))
+            KIND[m_ + "#d"] = "DETAIL"
+            KIND[m_] = "SOLID"
+            sign_cache[txt_] = (m_, uv_)
+        return sign_cache[txt_]
+    maker.sign_cb = sign_cb
     NEAR_D, MID_D = {"leger": (35, 90), "normal": (60, 160), "ultra": (110, 300)}[a.house_detail]
 
     def toward_road(c):
@@ -742,6 +753,12 @@ def main():
                 return False
             return not any(k_ != me for k_ in all_tree.query(zone, predicate="intersects"))
 
+        if "_shop" not in t and dist <= 34.0 and 24.0 <= p.area <= 170.0 and hs.kind_of(t, p.area) == "house":
+            # dans les villages, une maison sur 7 environ au bord de la route est une epicerie / un grossiste / une quincaillerie / un hotely...
+            hh_ = ((int(uid) * 2654435761) % 10007) / 10007.0
+            if hh_ < 0.14:
+                t = dict(t)
+                t["_shop"] = int(np.random.default_rng(int(uid) % (2 ** 32)).choice([0, 0, 0, 0, 1, 1, 4, 4, 5, 6, 7, 7, 2, 3]))
         porch = maker.build(p, t, uid, detail, to_road, clear)
         if porch is not None:
             porches.append(porch)
@@ -1184,7 +1201,6 @@ def main():
 
     # --- marches de bord de route, cash points, sacs de charbon (villages) + marches OSM
     extra_fp = []
-    ens_at = atl.Atlas("enseigne", 512, 128)
     n_stall = n_cash = n_sacks = 0
 
     def free_spot(x_, y_, r_=2.6):
@@ -1204,6 +1220,27 @@ def main():
                 KIND[m_] = "DECOR" if m_ == "bache" else "SOLID"
             A(m_).add(*ex3d.merge(plist_))
         extra_fp.append((x_, y_, r_))
+
+    def place_shop(ish_, sd_):
+        """Epicerie / grossiste / hotely / pharmacie... avec vitrines garnies et enseigne, a 11 m de l'axe de la route."""
+        nonlocal n_stall
+        q_ = P[ish_] + N[ish_] * sd_ * 11.0
+        if not free_spot(q_[0], q_[1], 4.6):
+            return False
+        txt_, kind_ = [("EPICERIE", 0), ("EPICERIE", 0), ("EPICERIE", 0), ("BOUTIQUE", 1), ("PHARMACIE", 2), ("BOULANGERIE", 3),
+                       ("QUINCAILLERIE", 5), ("MOBILE MONEY", 6), ("GROSSISTE", "G"), ("HOTELY", "H"), ("BAR", 1)][int(rng.integers(11))]
+        emat_, euv_ = ens_at.add(lambda w_, h_, tt=txt_: atl.draw_panneau(w_, h_, tt, "shop"))
+        KIND[emat_] = "SOLID"
+        ang_c_ = float(heading[ish_]) + (math.pi if sd_ > 0 else 0.0)
+        z_c_ = float(terrain_h(q_[0], q_[1]))
+        if kind_ == "G":
+            put(cm.grossiste(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 7.5)
+        elif kind_ == "H":
+            put(cm.hotely(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 6.0)
+        else:
+            put(cm.epicerie(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_, kind=kind_), q_[0], q_[1], 4.6)
+        n_stall += 1
+        return True
 
     for i0_, i1_ in runs(gaussian_filter1d(settle.astype(float), 8) > 0.4, 100):
         i_ = i0_ + int(rng.integers(10, 30))
@@ -1232,25 +1269,8 @@ def main():
                         put(ex3d.sack_pile(q2_[0], q2_[1], float(terrain_h(q2_[0], q2_[1])), float(heading[max(i_ - 4, 0)]), rng,
                                            int(rng.integers(4, 8))), q2_[0], q2_[1], 2.0)
                         n_sacks += 1
-            if rng.random() < 0.4:                     # epicerie / grossiste / hotely / pharmacie... avec vitrines garnies et enseigne
-                sd_ = 1 if rng.random() < 0.5 else -1
-                ish_ = min(i_ + int(rng.integers(8, 20)), n - 2)
-                q_ = P[ish_] + N[ish_] * sd_ * 11.0
-                if free_spot(q_[0], q_[1], 4.6):
-                    # (texte d'enseigne, type d'etablissement) : kind = case de l'atlas cm_devanture (0 epicerie, 1 bazar, 2 pharmacie, 3 boulangerie, 5 quincaillerie, 6 mobile money)
-                    txt_, kind_ = [("EPICERIE", 0), ("EPICERIE", 0), ("EPICERIE", 0), ("BOUTIQUE", 1), ("PHARMACIE", 2), ("BOULANGERIE", 3),
-                                   ("QUINCAILLERIE", 5), ("MOBILE MONEY", 6), ("GROSSISTE", "G"), ("HOTELY", "H"), ("BAR", 1)][int(rng.integers(11))]
-                    emat_, euv_ = ens_at.add(lambda w_, h_, tt=txt_: atl.draw_panneau(w_, h_, tt, "shop"))
-                    KIND[emat_] = "SOLID"
-                    ang_c_ = float(heading[ish_]) + (math.pi if sd_ > 0 else 0.0)
-                    z_c_ = float(terrain_h(q_[0], q_[1]))
-                    if kind_ == "G":
-                        put(cm.grossiste(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 7.5)
-                    elif kind_ == "H":
-                        put(cm.hotely(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 6.0)
-                    else:
-                        put(cm.epicerie(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_, kind=kind_), q_[0], q_[1], 4.6)
-                    n_stall += 1
+            if rng.random() < 0.4:
+                place_shop(min(i_ + int(rng.integers(8, 20)), n - 2), 1 if rng.random() < 0.5 else -1)
             i_ += int(rng.integers(30, 70))             # un groupe tous les 150-350 m
     # marches / cash points / commerces references par OpenStreetMap
     for nd in osm["nodes"]:
@@ -1293,6 +1313,46 @@ def main():
                                      rng, kind=("charbon" if rng.random() < 0.2 else None)), q_[0], q_[1], 1.9)
                     n_stall += 1
                     made_ += 1
+    # --- chaque village a son marche + ses commerces (OpenStreetMap ne cartographie presque aucun marche / epicerie a Madagascar)
+    osm_mk = [np.array(nd["pt"], float) for nd in osm["nodes"] if nd["tags"].get("amenity") == "marketplace"]
+    for w_ in osm["ways"]:
+        if w_["tags"].get("amenity") == "marketplace":
+            mp0_ = poly_of(w_)
+            if mp0_ is not None:
+                osm_mk.append(np.array([mp0_.centroid.x, mp0_.centroid.y]))
+    n_mk = n_shop_v = 0
+    for i0_, i1_ in runs(gaussian_filter1d(settle.astype(float), 8) > 0.4, 100):
+        sdv_ = 1 if rng.random() < 0.5 else -1
+        for ish_ in range(i0_ + int(rng.integers(6, 14)), i1_ - 4, int(rng.integers(10, 17))):          # un commerce tous les 50-85 m, de part et d'autre
+            sdv_ = -sdv_
+            if place_shop(min(ish_, n - 2), sdv_) or place_shop(min(ish_ + 2, n - 2), -sdv_):
+                n_shop_v += 1
+        ic_ = int(np.clip(i0_ + int(np.argmax(near_[i0_:i1_ + 1])), 0, n - 2))
+        if any(np.hypot(*(P[ic_] - m_)) < 260 for m_ in osm_mk):
+            continue                                                  # un marche OSM existe deja ici
+        best_ = None
+        for sdm_ in (1, -1):                                          # cote ou il y a le plus de place
+            cells_ = []
+            tg_ = np.array([math.cos(heading[ic_]), math.sin(heading[ic_])])
+            nrm_ = N[ic_] * sdm_
+            cols_ = 7
+            for r_, off_ in enumerate((15.5, 18.4, 24.4, 27.3)):      # 4 rangees : dos a dos 2 par 2, allee de 3,4 m entre les rangees 2 et 3
+                face_ = (0.0 if r_ in (0, 2) else math.pi)
+                for c_ in range(cols_):
+                    q_ = P[ic_] + tg_ * (c_ - (cols_ - 1) / 2) * 3.7 + nrm_ * off_ + rng.normal(0, 0.12, 2)
+                    cells_.append((q_, float(heading[ic_]) + (math.pi if sdm_ > 0 else 0.0) + face_))
+            ok_ = [free_spot(q_[0], q_[1], 1.75) for q_, a_ in cells_]
+            if best_ is None or sum(ok_) > best_[0]:
+                best_ = (sum(ok_), cells_, ok_)
+        if best_ is None or best_[0] < 8:
+            continue
+        for (q_, ang_), ok_ in zip(best_[1], best_[2]):
+            if ok_ and free_spot(q_[0], q_[1], 1.75):
+                put(cm.stall_pro(q_[0], q_[1], float(terrain_h(q_[0], q_[1])), ang_, rng,
+                                 kind=("charbon" if rng.random() < 0.12 else None)), q_[0], q_[1], 1.75)
+                n_stall += 1
+        n_mk += 1
+    print(f"marches de village : {n_mk}, commerces de village (en plus des maisons-boutiques) : {n_shop_v}", flush=True)
     print(f"etals : {n_stall}, cash points : {n_cash}, piles de sacs : {n_sacks}", flush=True)
     atl_pages = borne_at.save(f"{W}/tex") + sign_at.save(f"{W}/tex") + ens_at.save(f"{W}/tex") + pub_at.save(f"{W}/tex")
     U_build = union(occupied + new_polys + [Point(a_, b_).buffer(c_ + 0.5) for a_, b_, c_ in extra_fp])

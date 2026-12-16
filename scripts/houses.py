@@ -17,6 +17,7 @@ from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
 
 import extras as ex3d
+import commerce as cm
 
 TW = 2.4                     # metres par repetition des textures de mur et de toit
 FH = 2.8                     # hauteur d'un etage (m)
@@ -39,6 +40,24 @@ WINDOWS = [cell(i, 0) for i in range(4)]
 FRENCH = [cell(i, 1) for i in range(4)]
 DOORS = [cell(i, 2) for i in range(4)]
 SHOPFRONT, ARCHWIN, OCULUS, SMALLWIN = [cell(i, 3) for i in range(4)]
+# commerces de village : devanture = case de l'atlas cm_devanture (0 epicerie, 1 bazar, 2 pharmacie, 3 boulangerie, 4 grossiste, 5 quincaillerie, 6 mobile money, 7 hotely)
+SHOP_SIGN = {0: "EPICERIE", 1: "BOUTIQUE", 2: "PHARMACIE", 3: "BOULANGERIE", 4: "GROSSISTE", 5: "QUINCAILLERIE", 6: "MOBILE MONEY", 7: "HOTELY"}
+_SHOP_MAP = {"convenience": 0, "general": 0, "kiosk": 0, "grocery": 0, "supermarket": 0, "greengrocer": 0, "food": 0, "butcher": 0, "bakery": 3,
+             "wholesale": 4, "hardware": 5, "doityourself": 5, "trade": 5, "building_materials": 5, "chemist": 2, "pharmacy": 2,
+             "clothes": 1, "fabric": 1, "shoes": 1, "mobile_phone": 6, "hairdresser": 1, "restaurant": 7, "cafe": 7, "fast_food": 7, "bar": 7}
+
+
+def shop_kind(tags, rng):
+    """Case de devanture d'un commerce (None si le batiment n'en est pas un). tags['_shop'] force le type (villages)."""
+    if "_shop" in tags:
+        return int(tags["_shop"])
+    for key in (str(tags.get("shop", "")), str(tags.get("amenity", ""))):
+        if key in _SHOP_MAP:
+            return _SHOP_MAP[key]
+    b = str(tags.get("building", "yes"))
+    if b in ("commercial", "retail", "supermarket", "kiosk") or "shop" in tags:
+        return int(rng.choice([0, 0, 1, 4, 5]))
+    return None
 
 
 # ----------------------------------------------------------------------------- caracteristiques
@@ -205,6 +224,7 @@ class Maker:
         self.terrain_h = terrain_h
         self.highland = highland
         self.acc = None          # fonction materiau -> Acc (fournie par make_geometry)
+        self.sign_cb = None      # texte -> (materiau, uv) d'une enseigne (fourni par make_geometry)
         self.lights = []         # fenetres (x, y, z) pour lights.txt (nuit)
 
     # -- primitives ----------------------------------------------------------
@@ -221,14 +241,14 @@ class Maker:
     def box(self, mat, c, z0, ang, ha, hb, h, bottom=False):
         self.acc(mat).add(*ex3d.box(c[0], c[1], z0, ang, ha, hb, h, TW, bottom=bottom))
 
-    def panel(self, p0, t, n, s, z, w, h, uv, off=0.05):
+    def panel(self, p0, t, n, s, z, w, h, uv, off=0.05, mat=None):
         """Ouverture (fenetre / porte) plaquee sur la facade : centre a l'abscisse s, bas a la hauteur z."""
         u0, v0, u1, v1 = uv
         a = p0 + t * (s - w / 2) + n * off
         b = p0 + t * (s + w / 2) + n * off
         if h < 1.7:
             self.lights.append((float((a[0] + b[0]) / 2 + n[0] * 0.6), float((a[1] + b[1]) / 2 + n[1] * 0.6), float(z + h / 2)))
-        self.tri(OPENINGS + "#d", [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], z + h], [a[0], a[1], z + h]],
+        self.tri(mat or (OPENINGS + "#d"), [[a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], z + h], [a[0], a[1], z + h]],
                  [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], [n[0], n[1], 0])
 
     def wall(self, mat, p0, p1, z0, z1, u0):
@@ -473,6 +493,12 @@ class Maker:
         bottom = lo - (0.6 if detail else 1.5)
         z0 = min((lo + hi) / 2, lo + 1.2) + 0.12            # plancher (soubassement sur les pentes)
         kind = kind_of(tags, area)
+        shop_k = shop_kind(tags, rng) if kind in ("shop", "house", "hut") else None
+        if shop_k is not None and kind != "shop":
+            if area >= 18:
+                kind = "shop"
+            else:
+                shop_k = None
         levels = levels_of(tags, area, kind, self.highland, rng)
         mats = style_of(tags, kind, self.highland, rng)
         wall, roof, trim = mats
@@ -535,6 +561,7 @@ class Maker:
                     porch = (p0, t, n, ln, depth)
 
         # ouvertures
+        shop_geom = None
         if kind != "openroof":
             win = WINDOWS[int(rng.integers(4))]
             french = FRENCH[int(rng.integers(4))]
@@ -551,10 +578,18 @@ class Maker:
                     step = {"school": 2.1, "shop": 2.6, "church": 3.2, "hangar": 6.0}.get(kind, 2.5)
                     nb = max(1, int((ln - 0.3) // step))
                     bay = ln / nb
+                    shop_front = shop_k is not None and is_front and ln >= 3.6
                     for lv in range(levels):
                         zf = z0 + lv * fh
                         for j in range(nb):
                             s = (j + 0.5) * bay
+                            if shop_front and lv == 0:                  # devanture vitree (vitrine garnie + porte) : un grand panneau
+                                if j == 0:
+                                    sw = min(ln - 0.5, 5.2)
+                                    sh_ = min(fh - 0.12, 2.8)
+                                    self.panel(p0, t, n, ln / 2, zf + 0.1, sw, sh_, cm.dev_cell(shop_k), off=0.045, mat="cm_devanture#d")
+                                    shop_geom = (p0, t, n, ln, sw, zf, sh_)
+                                continue
                             if lv == 0 and is_front and j == nb // 2:
                                 if kind == "hangar":
                                     self.panel(p0, t, n, s, zf, min(3.2, ln - 0.3), min(3.2, fh - 0.3), SHOPFRONT)
@@ -585,6 +620,32 @@ class Maker:
                                 ang = math.atan2(t[1], t[0])
                                 self.box(trim + "#d", m, z - 0.09, ang, w / 2 + 0.1, 0.09, 0.09, bottom=True)
                                 self.box(trim + "#d", m, z + h, ang, w / 2 + 0.12, 0.07, 0.11, bottom=True)
+
+        # commerce : enseigne, toile rayee, caisses / sacs / casiers devant la devanture (si la place devant est libre)
+        if shop_geom is not None:
+            p0, t, n, ln, sw, zf, sh_ = shop_geom
+            dep = 1.5
+            zone = Polygon([p0 + t * (ln / 2 - sw / 2) + n * 0.2, p0 + t * (ln / 2 + sw / 2) + n * 0.2,
+                            p0 + t * (ln / 2 + sw / 2) + n * (dep + 0.6), p0 + t * (ln / 2 - sw / 2) + n * (dep + 0.6)])
+            if self.sign_cb is not None:                    # enseigne peinte sur la bande du haut de la devanture
+                emat, euv = self.sign_cb(SHOP_SIGN.get(shop_k, "BOUTIQUE"))
+                self.panel(p0, t, n, ln / 2, zf + sh_ - 0.5, sw * 0.86, 0.42, euv, off=0.06, mat=emat + "#d")
+            if (clear is None or clear(zone)) and not poly.buffer(-0.05).intersects(zone):
+                ang_f = math.atan2(-t[1], -t[0])               # repere commerce.Frame : +b = sortie de facade
+                fr = cm.Frame(*(p0 + t * (ln / 2)), zf, ang_f)
+                P_ = cm.Parts()
+                toile = cm.TOILE_BLEUE if rng.random() < 0.5 else cm.TOILE_ROUGE
+                cm._awning(fr, 0, sw + 0.6, 0.05, dep, zf + sh_ - 0.05, zf + sh_ - 0.6, toile, P_)
+                for sd in (-1, 1):
+                    P_.add("bois", ex3d.box(*fr.at(sd * (sw / 2 + 0.2), dep - 0.05), zf, ang_f, 0.04, 0.04, sh_ - 0.62, 1.0))
+                if detail >= 2:
+                    cm.crate_stack(fr, -sw / 4, 0.95, rng, P_, cols=int(rng.integers(2, 4)), rows=2)
+                    if rng.random() < 0.7:
+                        cm.sacks(fr, sw / 4, 0.9, rng, P_, n=int(rng.integers(3, 6)))
+                    if rng.random() < 0.5:
+                        cm.soda_stack(fr, 0.0, 1.1, rng, P_, cols=2, rows=int(rng.integers(2, 4)))
+                for m_, pl_ in P_.items():
+                    self.acc(m_).add(*ex3d.merge(pl_))
 
         # soubassement, chainages entre etages, poteaux d'angle
         if detail >= 2 and kind not in ("openroof", "hut") and not stilt:
