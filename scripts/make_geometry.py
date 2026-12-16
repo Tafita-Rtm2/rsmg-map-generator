@@ -1228,12 +1228,15 @@ def main():
         if not free_spot(q_[0], q_[1], 4.6):
             return False
         txt_, kind_ = [("EPICERIE", 0), ("EPICERIE", 0), ("EPICERIE", 0), ("BOUTIQUE", 1), ("PHARMACIE", 2), ("BOULANGERIE", 3),
-                       ("QUINCAILLERIE", 5), ("MOBILE MONEY", 6), ("GROSSISTE", "G"), ("HOTELY", "H"), ("BAR", 1)][int(rng.integers(11))]
+                       ("QUINCAILLERIE", 5), ("MOBILE MONEY", 6), ("GROSSISTE", "G"), ("HOTELY", "H"), ("HOTEL", "H"), ("CAFE - THE", "C"), ("CAFE", "C"),
+                       ("BAR", 1)][int(rng.integers(14))]
         emat_, euv_ = ens_at.add(lambda w_, h_, tt=txt_: atl.draw_panneau(w_, h_, tt, "shop"))
         KIND[emat_] = "SOLID"
         ang_c_ = float(heading[ish_]) + (math.pi if sd_ > 0 else 0.0)
         z_c_ = float(terrain_h(q_[0], q_[1]))
-        if kind_ == "G":
+        if kind_ == "C":
+            put(cm.cafe(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 4.6)
+        elif kind_ == "G":
             put(cm.grossiste(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 7.5)
         elif kind_ == "H":
             put(cm.hotely(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_), q_[0], q_[1], 6.0)
@@ -1352,6 +1355,19 @@ def main():
                                  kind=("charbon" if rng.random() < 0.12 else None)), q_[0], q_[1], 1.75)
                 n_stall += 1
         n_mk += 1
+        sdb_ = 1 if best_[1][0][0] is not None and (best_[1][0][0] - P[ic_]) @ N[ic_] > 0 else -1
+        tg_ = np.array([math.cos(heading[ic_]), math.sin(heading[ic_])])
+        for k_, (txt_, kd_) in enumerate((("CAFE - THE", "C"), ("HOTELY", "H"), ("CAFE", "C"), ("HOTEL", "H"))):   # autour du marche : cafe, hotely
+            for dd_ in (0.0, 8.0, -8.0):
+                q_ = P[ic_] + tg_ * ((-1 if k_ % 2 == 0 else 1) * (15.5 + 8.0 * (k_ // 2) + dd_)) + N[ic_] * sdb_ * 12.5
+                if free_spot(q_[0], q_[1], 4.6):
+                    em_, eu_ = ens_at.add(lambda w_, h_, tt=txt_: atl.draw_panneau(w_, h_, tt, "shop"))
+                    KIND[em_] = "SOLID"
+                    an_ = float(heading[ic_]) + (math.pi if sdb_ > 0 else 0.0)
+                    zq_ = float(terrain_h(q_[0], q_[1]))
+                    put((cm.cafe if kd_ == "C" else cm.hotely)(q_[0], q_[1], zq_, an_, rng, em_, eu_), q_[0], q_[1], 4.6)
+                    n_shop_v += 1
+                    break
     print(f"marches de village : {n_mk}, commerces de village (en plus des maisons-boutiques) : {n_shop_v}", flush=True)
     print(f"etals : {n_stall}, cash points : {n_cash}, piles de sacs : {n_sacks}", flush=True)
     atl_pages = borne_at.save(f"{W}/tex") + sign_at.save(f"{W}/tex") + ens_at.save(f"{W}/tex") + pub_at.save(f"{W}/tex")

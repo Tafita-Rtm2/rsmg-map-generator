@@ -362,6 +362,37 @@ def hotely(x, y, z, ang, rng, sign_mat, sign_uv, wall=None):
     return P
 
 
+def cafe(x, y, z, ang, rng, sign_mat, sign_uv, wall=None):
+    """Vendeur de cafe / the (kiosque) : cabane de planches ou de crepi, comptoir avec bouilloires et thermos, rechaud a charbon,
+    toit de tole qui avance sur 2,8 m, tables et bancs, bidon d'eau, enseigne. Face avant = +b."""
+    fr = Frame(x, y, z, ang)
+    P = Parts()
+    wall = wall or ("wall_wood" if rng.random() < 0.5 else WALLS[int(rng.integers(len(WALLS)))])
+    roof = ROOFS[int(rng.integers(len(ROOFS)))]
+    hh = 2.5
+    P.add(wall, ex3d.box(*fr.at(0, -0.5), z, ang, 1.9, 1.1, hh, 2.4))                       # cabane
+    P.add(roof, ex3d.quad2(fr.p3(-2.3, -1.8, hh + 0.2), fr.p3(2.3, -1.8, hh + 0.2), fr.p3(2.3, 3.0, hh - 0.1), fr.p3(-2.3, 3.0, hh - 0.1),
+                           uv=((0, 0), (2.0, 0), (2.0, 2.0), (0, 2.0))))
+    for sa in (-2.1, 2.1):
+        P.add("bois", ex3d.box(*fr.at(sa, 2.8), z, ang, 0.045, 0.045, hh - 0.05, 1.0))
+    P.add("bois", ex3d.box(*fr.at(0, 0.95), z, ang, 1.9, 0.3, 0.9, 1.0))                     # comptoir
+    P.add("beton", ex3d.box(*fr.at(0, 0.95), z + 0.9, ang, 1.95, 0.34, 0.04, 2.0))
+    for k, sa in enumerate((-1.2, -0.5, 0.2)):                                                  # bouilloires et thermos
+        px, py = fr.at(sa, 0.95)
+        P.add("pole", ex3d.cylinder(px, py, z + 0.94, 0.38, 0.13, 0.1, 8))
+        P.add("jovena_rouge", ex3d.cylinder(px, py, z + 1.32, 0.05, 0.1, 0.05, 8))
+    px, py = fr.at(1.2, 0.95)                                                                    # rechaud a charbon
+    P.add("beton", ex3d.cylinder(px, py, z + 0.94, 0.22, 0.2, 0.16, 8))
+    for sa in (-1.3, 1.0):                                                                       # gobelets / sachets de the
+        P.add(DIV_MAT, _cbox(*fr.at(sa, 0.85), z + 0.94, ang, 0.17, 0.12, 0.2, CASIER, BOUCHONS))
+    P.add(sign_mat, ex3d.skin_box(*fr.at(0, 3.0), z + 2.0, ang, 1.5, 0.04, 0.42, big=sign_uv, plain=(sign_uv[0] + 0.01, sign_uv[1] + 0.01)))
+    table_chairs(fr, -1.2, 2.0, P, 2)
+    table_chairs(fr, 1.2, 2.0, P, 2)
+    bench(fr, 0.0, 3.4, P, 1.6)
+    jerrycans(fr, 2.1, 0.5, rng, P, 2)
+    return P
+
+
 def stall_pro(x, y, z, ang, rng, kind=None):
     """Etal de marche : 4 poteaux, toile rayee (bleue/blanche ou rouge/jaune) ou tole, table basse avec caisses garnies de produits
     (tomates, carottes, feuilles, mais, riz, manioc, fruits, haricots), sacs de riz ouverts, ou tissus suspendus ; sacs de charbon pour
@@ -369,10 +400,18 @@ def stall_pro(x, y, z, ang, rng, kind=None):
     fr = Frame(x, y, z, ang)
     P = Parts()
     kind = kind or str(rng.choice(["legumes", "legumes", "fruits", "riz", "tissus", "boissons"]))
+    roofed = rng.random() < 0.85                      # la plupart des etals ont un toit de tole au-dessus de la toile
+    ph_ = 0.36 if roofed else 0.0
     for a in (-1.3, 1.3):
-        P.add("bois", ex3d.box(*fr.at(a, 1.0), z, ang, 0.04, 0.04, 2.35, 1.0))
-        P.add("bois", ex3d.box(*fr.at(a, -1.0), z, ang, 0.04, 0.04, 1.95, 1.0))
+        P.add("bois", ex3d.box(*fr.at(a, 1.0), z, ang, 0.04, 0.04, 2.35 + ph_, 1.0))
+        P.add("bois", ex3d.box(*fr.at(a, -1.0), z, ang, 0.04, 0.04, 1.95 + ph_, 1.0))
     _awning(fr, 0, 3.0, -1.2, 1.25, z + 1.95, z + 2.35, TOILE_BLEUE if rng.random() < 0.5 else TOILE_ROUGE, P)
+    if roofed:
+        rm = ROOFS[int(rng.integers(len(ROOFS)))]
+        P.add(rm, ex3d.quad2(fr.p3(-1.65, -1.25, 2.38), fr.p3(1.65, -1.25, 2.38), fr.p3(1.65, 1.45, 2.78), fr.p3(-1.65, 1.45, 2.78),
+                             uv=((0, 0), (1.4, 0), (1.4, 1.2), (0, 1.2))))
+        P.add(rm, ex3d.quad2(fr.p3(-1.65, -1.25, 2.38), fr.p3(1.65, -1.25, 2.38), fr.p3(1.65, -1.25, 2.3), fr.p3(-1.65, -1.25, 2.3),
+                             uv=((0, 0), (1.4, 0), (1.4, 0.05), (0, 0.05))))
     # table
     P.add("bois", ex3d.box(*fr.at(0, 0.55), z + 0.72, ang, 1.2, 0.42, 0.05, 1.0))
     for a in (-1.05, 1.05):
