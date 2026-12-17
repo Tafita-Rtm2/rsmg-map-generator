@@ -128,10 +128,9 @@ def person_name(rng, pool=None):
 
 
 def add_vehicle(put_fn, name, x, y, ang, hfun):
-    """Visuel sans collision + boite de collision unique ; put_fn(mat, (V, UV, F))."""
+    """Vehicule gare : visuel seul, SANS aucune collision (la boite de collision etait visible en noir dans le jeu) ; put_fn(mat, (V, UV, F))."""
     z0, tilt = ground_tilt(name, x, y, ang, hfun)
     put_fn(PAL, place(name, x, y, z0, ang, tilt=tilt))
-    put_fn(PAL_COL, col_box(name, x, y, z0, ang, tilt=tilt))
 
 
 # ----------------------------------------------------------------------------- poste de gendarmerie
