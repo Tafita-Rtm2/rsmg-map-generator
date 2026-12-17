@@ -13,7 +13,9 @@ OVERPASS = [
     "https://overpass.openstreetmap.fr/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ]
-GARE_LL = (-18.8978, 47.4963)      # gare routiere Parkazy (4F2W+VG7) : km 0 des RN1, RN2 et RN4
+GARE_LL = (-18.8978, 47.4963)
+ANOSIZATO_LL = (-18.9400, 47.4956)  # rond-point d'Anosizato : la RN4 de la gare y arrive, puis la RN1 continue
+VIA_RN4 = ("RN1", "RN2", "RN7")      # gare routiere Parkazy (4F2W+VG7) : km 0 des RN1, RN2 et RN4
 DEFAULT_START = {
     "RN1": GARE_LL,      # Anosizato, Antananarivo -> vers Tsiroanomandidy
     "RN2": GARE_LL,    # Anosizato Andrefana -> vers Moramanga (puis Toamasina)
@@ -305,6 +307,40 @@ def download_pbf(url, path):
     raise RuntimeError("Extrait OSM de Madagascar introuvable sur les miroirs")
 
 
+def rn4_prefix(a, fwd, pbf, osm_pbf_mod):
+    """Gare -> (RN4 vers le sud) -> rond-point d'Anosizato : tronc commun avant la RN1 / RN2 / RN7. -> tableau de points (m) ou None."""
+    if os.environ.get("GARE", "oui") == "non" or a.start_lat is not None:
+        return None
+    if a.road.upper().replace(" ", "") not in VIA_RN4:
+        return None
+    wl = osm_pbf_mod.road_ways(pbf, "RN4")
+    if not wl:
+        print("RN4 introuvable : pas de tronc commun gare -> Anosizato", flush=True)
+        return None
+    G4, pos4 = nx.Graph(), {}
+    for w in wl:
+        ids = [t[0] for t in w]
+        x, y = fwd.transform(np.array([t[1] for t in w]), np.array([t[2] for t in w]))
+        for nid, xx, yy in zip(ids, x, y):
+            pos4[nid] = (float(xx), float(yy))
+        for p_, q_ in zip(ids[:-1], ids[1:]):
+            G4.add_edge(p_, q_, weight=math.hypot(pos4[p_][0] - pos4[q_][0], pos4[p_][1] - pos4[q_][1]))
+    ids = list(G4.nodes)
+    arr = np.array([pos4[n] for n in ids])
+    gx, gy = fwd.transform(GARE_LL[1], GARE_LL[0])
+    jx, jy = fwd.transform(ANOSIZATO_LL[1], ANOSIZATO_LL[0])
+    ng = ids[int(np.argmin(np.hypot(arr[:, 0] - gx, arr[:, 1] - gy)))]
+    nj = ids[int(np.argmin(np.hypot(arr[:, 0] - jx, arr[:, 1] - jy)))]
+    try:
+        path = nx.shortest_path(G4, ng, nj, weight="weight")
+    except Exception as e:  # noqa
+        print("RN4 : pas de chemin gare -> Anosizato :", e, flush=True)
+        return None
+    pts = np.array([pos4[n] for n in path])
+    print(f"tronc commun RN4 gare -> Anosizato : {nx.path_weight(G4, path, 'weight') / 1000:.1f} km", flush=True)
+    return pts
+
+
 def from_pbf(a, fwd):
     """Route + tous les objets autour, lus dans l'extrait complet de Madagascar (rapide, sans limite de longueur)."""
     import osm_pbf
@@ -326,8 +362,20 @@ def from_pbf(a, fwd):
         start_ll = (a.start_lat, a.start_lon)
     else:
         start_ll = DEFAULT_START.get(a.road.upper().replace(" ", ""), (ORIGIN_LAT, ORIGIN_LON))
-    sx, sy = fwd.transform(start_ll[1], start_ll[0])
-    full = resample(main_path(G, pos, (sx, sy)), 5.0)
+    pre = rn4_prefix(a, fwd, pbf, osm_pbf)
+    if pre is not None:
+        jx, jy = fwd.transform(ANOSIZATO_LL[1], ANOSIZATO_LL[0])
+        main = main_path(G, pos, (jx, jy))
+        gap = float(np.hypot(*(main[0] - pre[-1])))
+        if gap > 1500:
+            print(f"ATTENTION : {a.road} commence a {gap:.0f} m du rond-point d'Anosizato : tronc commun ignore, depart a la gare", flush=True)
+            pre = None
+        else:
+            full = resample(np.vstack([pre, main]), 5.0)
+            print(f"route = RN4 de la gare a Anosizato ({len(pre)} points) puis {a.road} (raccord {gap:.0f} m)", flush=True)
+    if pre is None:
+        sx, sy = fwd.transform(start_ll[1], start_ll[0])
+        full = resample(main_path(G, pos, (sx, sy)), 5.0)
     i0, i1 = int(a.km_from * 200), int(a.km_to * 200)
     P = full[i0:i1 + 1]
     if len(P) < 20:
