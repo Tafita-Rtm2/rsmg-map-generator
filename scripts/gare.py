@@ -127,7 +127,8 @@ class Gare:
         for o in self.objs:
             V = o["V"].copy()
             xy = self.xy(V[:, :2])
-            V = np.column_stack([xy[:, 0], xy[:, 1], V[:, 2] + self.dz])
+            zz = np.where(V[:, 2] < 600, 684.0, V[:, 2])      # jupe du modele (z 0..690) ramenee a ~8 m sous le sol : pas de bloc de 690 m sous la carte
+            V = np.column_stack([xy[:, 0], xy[:, 1], zz + self.dz])
             fm = np.zeros(len(o["F"]), int)
             names = []
             for gi, (mn, idx) in enumerate(o["grp"]):
