@@ -9,7 +9,7 @@ from scipy.spatial import cKDTree
 LAT0, LON0 = -18.9378, 47.4999
 KX, KY = 111320.0 * math.cos(math.radians(LAT0)), 110540.0
 CELL = 800.0
-KEEP = ("building", "building:levels", "landuse", "natural", "crop", "waterway", "highway", "surface", "ref", "name",
+KEEP = ("junction", "building", "building:levels", "landuse", "natural", "crop", "waterway", "highway", "surface", "ref", "name",
         "power", "amenity", "shop", "place", "bridge", "bus", "tracktype", "leisure",
         "barrier", "man_made", "historic", "tourism", "hazard", "traffic_calming", "lanes", "width", "sidewalk", "lit",
         "layer", "smoothness", "tunnel", "kerb", "height", "roof:shape", "roof:material", "building:material", "material",
@@ -50,6 +50,37 @@ def road_ways(pbf, road):
     prefix, num = m.group(1).upper(), m.group(2)
     pre = "R?N" if prefix in ("RN", "N") else prefix
     h = RoadHandler(re.compile(rf"(^|;) ?{pre} ?0*{num}(;|$)"))
+    h.apply_file(pbf, locations=True)
+    return h.ways
+
+
+# classes de voies du reseau principal (facteur de cout : on prefere les grandes routes pour relier la gare a la RN1)
+NET_CLASSES = {"motorway": 1.0, "motorway_link": 1.0, "trunk": 1.0, "trunk_link": 1.0, "primary": 1.0, "primary_link": 1.0,
+               "secondary": 1.1, "secondary_link": 1.1, "tertiary": 1.3, "tertiary_link": 1.3, "unclassified": 2.5, "residential": 3.0}
+
+
+class NetHandler(osmium.SimpleHandler):
+    def __init__(self, bbox):
+        super().__init__()
+        self.s, self.w, self.n, self.e = bbox          # sud, ouest, nord, est (degres)
+        self.ways = []
+
+    def way(self, w):
+        hw = w.tags.get("highway")
+        if hw not in NET_CLASSES:
+            return
+        try:
+            pts = [(n.ref, n.lon, n.lat) for n in w.nodes]
+        except osmium.InvalidLocationError:
+            return
+        if not any(self.s <= la <= self.n and self.w <= lo <= self.e for _, lo, la in pts):
+            return
+        self.ways.append((hw, w.tags.get("ref", "") or w.tags.get("name", ""), pts))
+
+
+def net_ways(pbf, bbox):
+    """Toutes les voies du reseau principal (nationales a rues) dans la boite (sud, ouest, nord, est) -> [(classe, ref ou nom, [(id, lon, lat)])]."""
+    h = NetHandler(bbox)
     h.apply_file(pbf, locations=True)
     return h.ways
 

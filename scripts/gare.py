@@ -1,7 +1,8 @@
 """Gare routiere Parkazy (Antananarivo) : modele decoupe (assets/gare) pose au km 0 de la carte.
 
-- le modele est tourne pour que sa route principale (vers le nord du modele) suive le sens de depart de la route de la carte,
-  son rond-point d'entree est derriere le point 0 et la gare a cote ; le sol et les batiments generes a l'interieur de son emprise sont retires ;
+- le modele est pose a l'endroit REEL de la gare (point de la route le plus proche de la gare) : sa route principale suit la route de la carte,
+  la gare est du bon cote de la route (le modele de l'editeur est en miroir : il est retourne si la gare est a gauche de la route),
+  son rond-point d'entree est derriere ; le sol et les batiments generes a l'interieur de son emprise sont retires ;
 - le point de depart (et le premier arret « Gare routiere Parkazy ») est dans la cour de la gare, cap vers la sortie ;
 - les objets _gencol_ / _transparent_ gardent leur nom : collisions et transparence comme dans l'editeur.
 Repere du modele : x = est, y = nord, z = haut (m). Repere de sortie : celui des tuiles (x, y = nord, z), origine au point 0 de la route."""
@@ -9,7 +10,10 @@ import glob, math, os, struct
 import numpy as np
 
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "gare")
-A0 = (5408.0, 110.0)           # sortie nord du rond-point : le point 0 de la route tombe ici
+A0 = (5408.0, 110.0)           # sortie nord du rond-point (ancien repere, garde pour la compatibilite)
+Q_M = (5418.0, 211.0)          # axe de la route du modele, a hauteur du centre de la gare (mesure sur le modele)
+F_M = (9.0, 225.0)             # sens de la route du modele a cet endroit (vers le nord du modele, un peu vers l'est)
+SPAWN_Z = 691.6                # altitude du sol de la cour au point de depart (modele)
 SPAWN = (5546.0, 145.0)        # cour de la gare
 SPAWN_DIR = (-1.0, 0.0)        # vers le rond-point (ouest du modele)
 BBOX = (5146.0, 46.0, 5692.0, 371.0)
@@ -63,17 +67,34 @@ def read3ds(path):
 
 
 class Gare:
-    def __init__(self, R, ox, oy, rot_deg=0.0):
-        """R : route (x, y, z, km) ; sortie dans le repere tuile (origine = R[0])."""
+    def __init__(self, R, ox, oy, rot_deg=0.0, gare_xy=None):
+        """R : route (x, y, z, km) ; gare_xy : position REELLE de la gare (meme repere que R). Sortie dans le repere tuile (origine = R[0])."""
+        R = np.asarray(R, float)
         d = np.cumsum(np.r_[0, np.hypot(*np.diff(R[:, :2], axis=0).T)])
-        j = int(np.searchsorted(d, 80.0))
-        j = min(max(j, 1), len(R) - 1)
-        h = R[j, :2] - R[0, :2]
+        iq = 0
+        if gare_xy is not None:                                  # point de la route juste en face de la gare (dans les 800 premiers m)
+            cand = np.where(d < 800.0)[0]
+            iq = int(cand[np.argmin(np.hypot(R[cand, 0] - gare_xy[0], R[cand, 1] - gare_xy[1]))])
+        j = int(np.searchsorted(d, d[iq] + 120.0))
+        j = min(max(j, iq + 1), len(R) - 1)
+        h = R[j, :2] - R[iq, :2]
         h = h / max(np.hypot(*h), 1e-9)
         a = math.radians(rot_deg)
         h = np.array([h[0] * math.cos(a) - h[1] * math.sin(a), h[0] * math.sin(a) + h[1] * math.cos(a)])
-        self.h, self.r = h, np.array([h[1], -h[0]])              # avant (nord du modele), droite (est du modele)
-        self.z0 = float(R[0, 2])
+        self.h, self.r = h, np.array([h[1], -h[0]])              # avant (sens de la route), droite
+        # le modele de l'editeur est en miroir nord-sud : sa gare est a DROITE de sa route. Si la vraie gare est a GAUCHE de la route de la
+        # carte, on retourne le modele (et l'ordre des sommets des triangles, pour que les faces restent visibles).
+        self.mirror = False
+        if gare_xy is not None:
+            cross = h[0] * (gare_xy[1] - R[iq, 1]) - h[1] * (gare_xy[0] - R[iq, 0])
+            self.mirror = bool(cross > 0)
+        self.sg = -1.0 if self.mirror else 1.0
+        self.f_m = np.array(F_M, float) / math.hypot(*F_M)
+        self.s_m = np.array([self.f_m[1], -self.f_m[0]])
+        self.Qw = R[iq, :2] - R[0, :2]
+        self.iq = iq
+        self.z0 = float(R[iq, 2])
+        self.tmin = None                                         # altitude la plus basse du sol genere retire sous la gare
         self.objs, self.mats = [], []
         for f in sorted(glob.glob(os.path.join(DIR, "part_*.3ds"))):
             ms, os_ = read3ds(f)
@@ -82,22 +103,25 @@ class Gare:
                     continue
                 self.objs.append(o)
         allv = np.vstack([o["V"] for o in self.objs])
-        near = (np.hypot(allv[:, 0] - A0[0], allv[:, 1] - A0[1]) < 15) & (allv[:, 2] > 600)
+        near = (np.hypot(allv[:, 0] - Q_M[0], allv[:, 1] - Q_M[1]) < 25) & (allv[:, 2] > 688) & (allv[:, 2] < 700)
         zA = float(np.median(allv[near, 2])) if near.any() else float(np.median(allv[allv[:, 2] > 600, 2]))
         self.dz = self.z0 - zA
 
     # modele -> tuile
     def xy(self, p):
         p = np.asarray(p, float)
-        u, v = p[..., 0] - A0[0], p[..., 1] - A0[1]
-        return np.stack([u * self.r[0] + v * self.h[0], u * self.r[1] + v * self.h[1]], -1)
+        u, v = p[..., 0] - Q_M[0], p[..., 1] - Q_M[1]
+        a_ = (u * self.s_m[0] + v * self.s_m[1]) * self.sg      # distance a droite de l'axe de la route (miroir : a gauche)
+        b_ = u * self.f_m[0] + v * self.f_m[1]                  # distance le long de la route
+        return np.stack([self.Qw[0] + a_ * self.r[0] + b_ * self.h[0], self.Qw[1] + a_ * self.r[1] + b_ * self.h[1]], -1)
 
     # tuile -> modele
     def inv(self, q):
         q = np.asarray(q, float)
-        u = q[..., 0] * self.r[0] + q[..., 1] * self.r[1]
-        v = q[..., 0] * self.h[0] + q[..., 1] * self.h[1]
-        return np.stack([u + A0[0], v + A0[1]], -1)
+        wx, wy = q[..., 0] - self.Qw[0], q[..., 1] - self.Qw[1]
+        a_ = (wx * self.r[0] + wy * self.r[1]) * self.sg
+        b_ = wx * self.h[0] + wy * self.h[1]
+        return np.stack([Q_M[0] + a_ * self.s_m[0] + b_ * self.f_m[0], Q_M[1] + a_ * self.s_m[1] + b_ * self.f_m[1]], -1)
 
     def inside(self, x, y, margin=1.5):
         m = self.inv(np.stack([np.asarray(x, float), np.asarray(y, float)], -1))
@@ -117,6 +141,8 @@ class Gare:
             c = V[F].mean(1)
             ins = self.inside(c[:, 0] + dx, c[:, 1] + dy)
             if ins.any():
+                zz_ = V[F[ins]][:, :, 2]
+                self.tmin = float(zz_.min()) if self.tmin is None else min(self.tmin, float(zz_.min()))
                 n += int(ins.sum())
                 d["f"] = F[~ins].ravel().tolist()
         return n
@@ -124,12 +150,22 @@ class Gare:
     def objects(self):
         """-> liste (nom, V, UV, F, fm, mats) pour write3ds, et liste des textures (nom de matiere -> fichier source)."""
         out, tex = [], {}
+        # fond de la jupe : 9 m sous la route, ou 2 m sous le sol genere le plus bas retire sous la gare (la plate-forme ne flotte plus au-dessus du relief)
+        bottom = self.z0 - 9.4
+        if self.tmin is not None:
+            bottom = min(bottom, self.tmin - 2.0)
         for o in self.objs:
-            V = o["V"].copy()
-            xy = self.xy(V[:, :2])
-            zz = np.where(V[:, 2] < 600, 684.0, V[:, 2])      # jupe du modele (z 0..690) ramenee a ~8 m sous le sol : pas de bloc de 690 m sous la carte
+            if o["name"].endswith(("gnd010", "mat010")):
+                continue                                         # bloc de la photo satellite de reference (sert seulement dans l'editeur)
+            V0 = o["V"]
+            xy = self.xy(V0[:, :2])
+            zz = np.where(V0[:, 2] < 678, bottom - self.dz, V0[:, 2])
             V = np.column_stack([xy[:, 0], xy[:, 1], zz + self.dz])
-            fm = np.zeros(len(o["F"]), int)
+            F = o["F"].copy()
+            if self.mirror:
+                F = F[:, ::-1].copy()
+            UV = o["UV"]
+            fm = np.zeros(len(F), int)
             names = []
             for gi, (mn, idx) in enumerate(o["grp"]):
                 nm = PREFIX + mn
@@ -138,12 +174,73 @@ class Gare:
                 tex[nm] = os.path.join(DIR, mn + ".png")
             if not names:
                 continue
-            out.append((o["name"], V, o["UV"], o["F"], fm, names))
+            # murs de la jupe : la photo y etait etiree en bandes verticales multicolores ; chaque face prend la couleur du bord haut
+            sk = (V0[F if not self.mirror else F[:, ::-1]][:, :, 2] < 678).any(1) if UV is not None else np.zeros(len(F), bool)
+            k = int(sk.sum())
+            if k and len(V) + 3 * k < 65000:
+                idx = np.where(sk)[0]
+                Fs = F[idx]
+                top = Fs[np.arange(k), np.argmax(V[Fs, 2], 1)]
+                newV = V[Fs.ravel()]
+                newUV = np.repeat(UV[top], 3, axis=0)
+                F[idx] = len(V) + np.arange(3 * k).reshape(k, 3)
+                V = np.vstack([V, newV])
+                UV = np.vstack([UV, newUV])
+            out.append((o["name"], V, UV, F, fm, names))
+        try:
+            veh = self.vehicles()
+        except Exception as e:  # noqa
+            print("vehicules de la gare ignores :", e, flush=True)
+            veh = None
+        if veh is not None:
+            out.append(("_nocol_gare_vehicules", *veh, [PREFIX + "props_pal"]))
+            tex[PREFIX + "props_pal"] = os.path.join(os.path.dirname(DIR), "props", "palette.png")
         return out, tex
+
+    def vehicles(self, seed=11):
+        """Sprinters (surtout), Iveco et voitures garees en rangees dans la cour (visuel seul, SANS collision). -> (V, UV, F, fm) ou None."""
+        sys_path = os.path.dirname(os.path.abspath(__file__))
+        import sys
+        if sys_path not in sys.path:
+            sys.path.insert(0, sys_path)
+        import props as pr
+        if not pr.available():
+            return None
+        rng = np.random.default_rng(seed)
+        allv = np.vstack([o["V"] for o in self.objs])
+        ground = allv[(allv[:, 2] > 690.0) & (allv[:, 2] < 692.5)][:, :2]
+        high = allv[allv[:, 2] > 694.5][:, :2]
+        from scipy.spatial import cKDTree
+        tg, th = cKDTree(ground), cKDTree(high) if len(high) else None
+        Vs, Us, Fs = [], [], []
+        n = 0
+        for yy in np.arange(176.0, 300.0, 9.0):                       # rangees dans le sens de la route du modele (nord), nez vers le nord
+            for xx in np.arange(5468.0, 5664.0, 4.2):
+                x, y = xx + rng.uniform(-0.4, 0.4), yy + rng.uniform(-0.8, 0.8)
+                if np.hypot(x - SPAWN[0], y - SPAWN[1]) < 20.0 or (abs(y - SPAWN[1]) < 7.0 and x < SPAWN[0] + 3):
+                    continue
+                if rng.random() > 0.22:                                 # laisse des vides : les cars partent et arrivent
+                    continue
+                if tg.query([x, y])[0] > 9.0 or (th is not None and th.query([x, y])[0] < 5.5):
+                    continue
+                nm = rng.choice(["sprinter_2019", "sprinter_2019", "sprinter_2019", "sprinter_2019", "iveco", "voiture_panne", "renault4"])
+                ang_m = math.pi / 2 + rng.normal(0, 0.05) + (math.pi if rng.random() < 0.15 else 0.0)
+                q = self.xy(np.array([x, y]))
+                d = self.xy(np.array([x + math.cos(ang_m), y + math.sin(ang_m)])) - q
+                V, UV, F = pr.place(nm, float(q[0]), float(q[1]), SPAWN_Z + self.dz, math.atan2(d[1], d[0]))
+                Fs.append(F + sum(len(v) for v in Vs))
+                Vs.append(V)
+                Us.append(UV)
+                n += 1
+        if not Vs:
+            return None
+        print(f"gare routiere : {n} vehicules gares", flush=True)
+        F = np.vstack(Fs)
+        return np.vstack(Vs), np.vstack(Us), F, np.zeros(len(F), int)
 
     def spawn(self):
         """-> (x, y_haut, z_jeu, cap) du point de depart dans la cour ; repere jeu : x, z = -nord, cap 0 = vers +z."""
         q = self.xy(SPAWN)
         d = self.xy((SPAWN[0] + SPAWN_DIR[0], SPAWN[1] + SPAWN_DIR[1])) - q
         cap = math.degrees(math.atan2(d[0], -d[1]))
-        return float(q[0]), float(self.z0 + 0.5), float(-q[1]), cap
+        return float(q[0]), float(SPAWN_Z + self.dz + 0.5), float(-q[1]), cap

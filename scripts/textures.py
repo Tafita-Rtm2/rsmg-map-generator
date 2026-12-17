@@ -311,7 +311,7 @@ def user_assets():
     if not os.path.exists(f"{OUT}/trottoir.jpg"):
         ground("trottoir", (160, 158, 152), (186, 184, 178), speck=0.2)
     ground("pole", (132, 130, 124), (160, 158, 150), speck=0.2)
-    ground("water_surface", (58, 84, 90), (84, 108, 110), speck=0.06)
+    ground("water_surface", (96, 70, 48), (140, 104, 76), speck=0.08)
     finish_assets()
 
 
@@ -367,7 +367,7 @@ def main():
     ground("forest", (52, 58, 34), (86, 70, 44), speck=0.25)
     ground("paddy", (112, 138, 62), (150, 150, 80))
     ground("mud", (92, 70, 50), (118, 92, 66))
-    ground("water", (74, 92, 86), (96, 110, 100), speck=0.05)
+    ground("water", (104, 74, 50), (150, 110, 78), speck=0.08)
     ground("shoulder", (150, 128, 100), (176, 160, 138), speck=0.3, pebbles=(200, 190, 170))
 
     # photos reelles CC0 (Poly Haven) quand c'est possible : remplacent les textures procedurales

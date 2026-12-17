@@ -307,37 +307,84 @@ def download_pbf(url, path):
     raise RuntimeError("Extrait OSM de Madagascar introuvable sur les miroirs")
 
 
-def rn4_prefix(a, fwd, pbf, osm_pbf_mod):
-    """Gare -> (RN4 vers le sud) -> rond-point d'Anosizato : tronc commun avant la RN1 / RN2 / RN7. -> tableau de points (m) ou None."""
+def gare_prefix(a, fwd, pbf, osm_pbf_mod, target_xy):
+    """Gare -> (reseau routier principal OSM) -> debut de la RN1 / RN2 / RN7 pres d'Anosizato : tronc commun. -> tableau de points (m) ou None.
+    Avant, seules les voies etiquetees RN4 etaient utilisees : elles ne sont pas reliees entre elles dans OSM (« No path »), et la route
+    partait alors du mauvais cote. Ici on suit les grandes routes (nationales, primaires, secondaires, liaisons de ronds-points)."""
     if os.environ.get("GARE", "oui") == "non" or a.start_lat is not None:
         return None
     if a.road.upper().replace(" ", "") not in VIA_RN4:
         return None
-    wl = osm_pbf_mod.road_ways(pbf, "RN4")
+    m = 0.035
+    lats = [GARE_LL[0], ANOSIZATO_LL[0]]
+    lons = [GARE_LL[1], ANOSIZATO_LL[1]]
+    wl = osm_pbf_mod.net_ways(pbf, (min(lats) - m, min(lons) - m, max(lats) + m, max(lons) + m))
     if not wl:
-        print("RN4 introuvable : pas de tronc commun gare -> Anosizato", flush=True)
+        print("reseau routier introuvable autour de la gare : pas de tronc commun", flush=True)
         return None
-    G4, pos4 = nx.Graph(), {}
-    for w in wl:
+    G4, pos4, cls4 = nx.Graph(), {}, {}
+    for hw, label, w in wl:
         ids = [t[0] for t in w]
         x, y = fwd.transform(np.array([t[1] for t in w]), np.array([t[2] for t in w]))
         for nid, xx, yy in zip(ids, x, y):
             pos4[nid] = (float(xx), float(yy))
+            cls4[nid] = min(cls4.get(nid, 9.0), osm_pbf_mod.NET_CLASSES[hw])
+        f = osm_pbf_mod.NET_CLASSES[hw]
         for p_, q_ in zip(ids[:-1], ids[1:]):
-            G4.add_edge(p_, q_, weight=math.hypot(pos4[p_][0] - pos4[q_][0], pos4[p_][1] - pos4[q_][1]))
+            d = math.hypot(pos4[p_][0] - pos4[q_][0], pos4[p_][1] - pos4[q_][1])
+            if not G4.has_edge(p_, q_) or G4[p_][q_]["weight"] > d * f:
+                G4.add_edge(p_, q_, weight=d * f, length=d, hw=hw, label=label)
     ids = list(G4.nodes)
     arr = np.array([pos4[n] for n in ids])
+    # recoller les voies separees de moins de 25 m (carrefours mal fermes)
+    from scipy.spatial import cKDTree
+    comp_of = {n: ci for ci, comp in enumerate(nx.connected_components(G4)) for n in comp}
+    for i, j in cKDTree(arr).query_pairs(25.0):
+        p_, q_ = ids[i], ids[j]
+        if comp_of[p_] != comp_of[q_] and not G4.has_edge(p_, q_):
+            d = float(np.hypot(*(arr[i] - arr[j])))
+            G4.add_edge(p_, q_, weight=d * 2, length=d, hw="jonction", label="")
+
+    def snap(xy, rmax):
+        d = np.hypot(arr[:, 0] - xy[0], arr[:, 1] - xy[1])
+        good = np.array([cls4[n] <= 1.3 for n in ids])          # de preference une grande route
+        dd = np.where(good, d, d + 400.0)
+        k = int(np.argmin(dd))
+        return ids[k], float(d[k])
+
     gx, gy = fwd.transform(GARE_LL[1], GARE_LL[0])
-    jx, jy = fwd.transform(ANOSIZATO_LL[1], ANOSIZATO_LL[0])
-    ng = ids[int(np.argmin(np.hypot(arr[:, 0] - gx, arr[:, 1] - gy)))]
-    nj = ids[int(np.argmin(np.hypot(arr[:, 0] - jx, arr[:, 1] - jy)))]
+    ng, dg = snap((gx, gy), 500)
+    stops = [ng]
+    for sv in os.environ.get("GARE_VIA", "").split(";"):                       # points de passage voulus : "lat,lon;lat,lon"
+        try:
+            la, lo = [float(t) for t in sv.split(",")]
+            vx, vy = fwd.transform(lo, la)
+            stops.append(snap((vx, vy), 500)[0])
+        except Exception:  # noqa
+            pass
+    nj, dj = snap(target_xy, 800)
+    stops.append(nj)
+    path = [stops[0]]
     try:
-        path = nx.shortest_path(G4, ng, nj, weight="weight")
+        for u, v in zip(stops[:-1], stops[1:]):
+            path += nx.shortest_path(G4, u, v, weight="weight")[1:]
     except Exception as e:  # noqa
-        print("RN4 : pas de chemin gare -> Anosizato :", e, flush=True)
+        print("reseau : pas de chemin gare -> Anosizato :", e, flush=True)
         return None
     pts = np.array([pos4[n] for n in path])
-    print(f"tronc commun RN4 gare -> Anosizato : {nx.path_weight(G4, path, 'weight') / 1000:.1f} km", flush=True)
+    km = sum(G4[p_][q_]["length"] for p_, q_ in zip(path[:-1], path[1:])) / 1000
+    print(f"tronc commun gare -> Anosizato : {km:.1f} km (depart a {dg:.0f} m du point de la gare, arrivee a {dj:.0f} m de la RN)", flush=True)
+    seq = []
+    for p_, q_ in zip(path[:-1], path[1:]):                                      # resume lisible du trajet dans le journal
+        e = G4[p_][q_]
+        key = (e["hw"], e["label"])
+        if seq and seq[-1][0] == key:
+            seq[-1][1] += e["length"]
+        else:
+            seq.append([key, e["length"]])
+    for (hw, lb), ln in seq:
+        if ln >= 40:
+            print(f"   {ln:6.0f} m  {hw:15s} {lb}", flush=True)
     return pts
 
 
@@ -362,17 +409,19 @@ def from_pbf(a, fwd):
         start_ll = (a.start_lat, a.start_lon)
     else:
         start_ll = DEFAULT_START.get(a.road.upper().replace(" ", ""), (ORIGIN_LAT, ORIGIN_LON))
-    pre = rn4_prefix(a, fwd, pbf, osm_pbf)
-    if pre is not None:
-        jx, jy = fwd.transform(ANOSIZATO_LL[1], ANOSIZATO_LL[0])
+    pre = None
+    jx, jy = fwd.transform(ANOSIZATO_LL[1], ANOSIZATO_LL[0])
+    if os.environ.get("GARE", "oui") != "non" and a.start_lat is None and a.road.upper().replace(" ", "") in VIA_RN4:
         main = main_path(G, pos, (jx, jy))
+        pre = gare_prefix(a, fwd, pbf, osm_pbf, main[0])
+    if pre is not None:
         gap = float(np.hypot(*(main[0] - pre[-1])))
         if gap > 1500:
             print(f"ATTENTION : {a.road} commence a {gap:.0f} m du rond-point d'Anosizato : tronc commun ignore, depart a la gare", flush=True)
             pre = None
         else:
             full = resample(np.vstack([pre, main]), 5.0)
-            print(f"route = RN4 de la gare a Anosizato ({len(pre)} points) puis {a.road} (raccord {gap:.0f} m)", flush=True)
+            print(f"route = reseau principal de la gare a Anosizato ({len(pre)} points) puis {a.road} (raccord {gap:.0f} m)", flush=True)
     if pre is None:
         sx, sy = fwd.transform(start_ll[1], start_ll[0])
         full = resample(main_path(G, pos, (sx, sy)), 5.0)
@@ -386,7 +435,8 @@ def from_pbf(a, fwd):
     save_json(f"{a.out}/osm.json", {"ways": ways, "nodes": nodes})
     save_json(f"{a.out}/osm_extra.json", {"ways": [], "nodes": []})
     save_json(f"{a.out}/road.json", {"road": a.road, "km_from": a.km_from, "km_to": min(a.km_to, a.km_from + len(P) * 5 / 1000),
-                                     "origin": [ORIGIN_LAT, ORIGIN_LON], "pts": np.round(P, 2).tolist()})
+                                     "origin": [ORIGIN_LAT, ORIGIN_LON], "pts": np.round(P, 2).tolist(),
+                                     "gare_xy": ([round(float(v), 2) for v in fwd.transform(GARE_LL[1], GARE_LL[0])] if (pre is not None and a.km_from == 0) else None)})
     return P
 
 

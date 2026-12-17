@@ -400,6 +400,10 @@ def main():
         polys_ = shapely.polygons(np.concatenate([qc_, qc_[:, :1]], axis=1))
         qi_, sj_ = seg_tree_.query(polys_, predicate="intersects")
         bad_ = np.abs(sj_ - (a0_ + qi_ // (m - 1))) > FOREIGN_MIN_IDX
+        # Un quadrilatere dont tous les coins sont SOUS la chaussee de l'autre branche ne peut pas la recouvrir : on le garde
+        # (villes, digues, rizieres : retirer ces quadrilateres laissait des TROUS dans le sol car la bande fine de l'autre branche ne fait que 11 m).
+        zq_ = np.stack([Z[a0_:a1_, :-1], Z[a0_ + 1:a1_ + 1, :-1], Z[a0_ + 1:a1_ + 1, 1:], Z[a0_:a1_, 1:]], axis=2).reshape(-1, 4).max(1)
+        bad_ &= zq_[qi_] > ROADH[np.minimum(sj_, n - 1)] + 0.25
         flat_ = np.zeros(len(polys_), bool)
         flat_[qi_[bad_]] = True
         cq_[a0_:a1_] = flat_.reshape(a1_ - a0_, m - 1)
@@ -602,6 +606,7 @@ def main():
     # ------------------------------------------------------------------ routes secondaires et pistes (OSM)
     WID = {"primary": 7, "secondary": 6, "tertiary": 5.5, "unclassified": 4.5, "residential": 4.5,
            "service": 3.5, "track": 3.5, "path": 1.6, "trunk": 7, "living_street": 4,
+           "primary_link": 5.5, "secondary_link": 5, "tertiary_link": 4.5, "trunk_link": 6, "motorway_link": 6,
            "footway": 1.8, "pedestrian": 3.0, "cycleway": 1.6, "steps": 1.6, "pedestrian_way": 2.5}
     UNPAVED = {"unpaved", "dirt", "ground", "gravel", "sand", "earth", "mud", "grass", "compacted", "fine_gravel"}
     PAVES = {"paving_stones", "cobblestone", "sett", "unhewn_cobblestone", "paving_stones:30", "stone", "pavers"}
@@ -611,20 +616,34 @@ def main():
         hw = t.get("highway", "")
         if hw not in WID or len(w["pts"]) < 2:
             continue
-        ln = LineString(w["pts"])
+        rbt = t.get("junction") in ("roundabout", "circular") or (len(w["pts"]) >= 6 and tuple(w["pts"][0]) == tuple(w["pts"][-1]) and LineString(w["pts"]).length < 420 and hw not in ("footway", "path", "steps", "pedestrian", "service", "track"))        # rond-point : anneau ferme, dessine large avec la belle texture de route
+        big = hw in ("primary", "secondary", "tertiary", "trunk", "motorway", "primary_link", "secondary_link", "tertiary_link", "trunk_link", "motorway_link")
+        pts_w = [tuple(q) for q in w["pts"]]
+        if not rbt and len(pts_w) >= 3:                                # virages : coupe les coins (Chaikin x2) au lieu de segments droits anguleux
+            for _ in range(2):
+                P_ = np.array(pts_w)
+                Q1 = 0.75 * P_[:-1] + 0.25 * P_[1:]
+                Q2 = 0.25 * P_[:-1] + 0.75 * P_[1:]
+                pts_w = [tuple(P_[0])] + [tuple(q) for pr_ in zip(Q1, Q2) for q in pr_] + [tuple(P_[-1])]
+        ln = LineString(pts_w)
         if ln.length < 8:
             continue
-        samp = np.array([ln.interpolate(s).coords[0] for s in np.arange(0, ln.length, 4.0)] + [ln.coords[-1]])
+        step_ = 2.0 if (rbt or hw.endswith("_link")) else 3.0
+        samp = np.array([ln.interpolate(s).coords[0] for s in np.arange(0, ln.length, step_)] + [ln.coords[-1]])
         dmain, _ = tree.query(samp)
         if (dmain < 10).mean() > 0.9:
             continue
-        ok = shapely.contains_xy(corridor, samp[:, 0], samp[:, 1]) & (dmain > ROAD_HALF + 0.7)
+        ok = shapely.contains_xy(corridor, samp[:, 0], samp[:, 1]) & (dmain > ROAD_HALF + 0.2)
         mat = "track" if (hw in ("track", "path") or t.get("surface", "") in UNPAVED) else "road_minor"
         if mat == "road_minor" and (t.get("surface", "") in PAVES or hw in ("living_street", "pedestrian")):
             mat = "road_pave"                                    # rues pavees (villes, places)
         if hw in ("footway", "pedestrian", "cycleway", "steps") and t.get("surface", "") not in UNPAVED:
             mat = "trottoir"
+        if big or rbt:
+            mat = "road_main"                                          # routes importantes et ronds-points : meme belle texture que la route principale
         wd = WID[hw]
+        if rbt:
+            wd = max(wd, 8.0)
         try:
             wd = float(str(t.get("width", "")).split()[0].replace(",", ".")) if t.get("width") else wd
         except ValueError:
@@ -644,7 +663,7 @@ def main():
                 zz = terrain_h(L[..., 0], L[..., 1]) + 0.08
                 sd = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(r, axis=0).T))])
                 Vv = np.stack([L[..., 0], L[..., 1], zz], -1).reshape(-1, 3)
-                UVv = np.stack([np.tile([0.0, 1.0], (len(r), 1)), np.repeat((sd / 5.0)[:, None], 2, axis=1)], -1).reshape(-1, 2)
+                UVv = np.stack([np.tile([0.0, 1.0], (len(r), 1)), np.repeat((sd / (4.0 * wd if mat == "road_main" else 5.0))[:, None], 2, axis=1)], -1).reshape(-1, 2)
                 k = np.arange(len(r) - 1)
                 Fv = np.concatenate([np.stack([2 * k, 2 * k + 2, 2 * k + 3], 1), np.stack([2 * k, 2 * k + 3, 2 * k + 1], 1)], 0)
                 A(mat).add(Vv, UVv, Fv)

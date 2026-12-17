@@ -119,9 +119,17 @@ def main():
     if os.environ.get("GARE", "oui") != "non":
         try:
             import gare as _gare
-            if _gare.available():
-                GARE = _gare.Gare(R, ox, oy, float(os.environ.get("GARE_ROT", "0") or 0))
-                print(f"gare routiere Parkazy posee au km 0 (cap route {math.degrees(math.atan2(GARE.h[0], GARE.h[1])):.0f} deg)", flush=True)
+            _gxy = None
+            try:
+                _gxy = json.load(open(f"{W}/road.json")).get("gare_xy")
+            except Exception:
+                pass
+            if _gare.available() and _gxy:
+                GARE = _gare.Gare(R, ox, oy, float(os.environ.get("GARE_ROT", "0") or 0), (float(_gxy[0]), float(_gxy[1])))
+                print(f"gare routiere Parkazy posee a cote de la route (point {GARE.iq}, cap {math.degrees(math.atan2(GARE.h[0], GARE.h[1])):.0f} deg, "
+                      f"{'miroir' if GARE.mirror else 'sans miroir'}, decalage z {GARE.dz:+.1f} m)", flush=True)
+            elif _gare.available():
+                print("gare routiere ignoree : la route ne part pas de la gare (km_from > 0 ou pas de route gare->RN)", flush=True)
         except Exception as _e:  # noqa
             print("gare routiere ignoree :", _e, flush=True)
 
@@ -261,6 +269,17 @@ def main():
         gobjs, gtex = GARE.objects()
         gmats = sorted({m for o in gobjs for m in o[5]})
         gt = man["tiles"][0]["index"]
+        gsplit = []
+        for o in gobjs:
+            nm_, V_, UV_, F_, fm_, ms_ = o
+            if len(F_) <= MAX_FACES and len(V_) <= 65000:
+                gsplit.append(o)
+                continue
+            for s0 in range(0, len(F_), MAX_FACES):
+                fs = F_[s0:s0 + MAX_FACES]
+                used, inv_ = np.unique(fs.ravel(), return_inverse=True)
+                gsplit.append((f"{nm_}_{s0 // MAX_FACES}", V_[used], UV_[used], inv_.reshape(-1, 3), fm_[s0:s0 + MAX_FACES], ms_))
+        gobjs = gsplit
         with open(f"{tiles_dir}/part_c{gt:02d}_90.3ds", "wb") as f:
             f.write(write3ds(gmats, gobjs))
         import shutil
