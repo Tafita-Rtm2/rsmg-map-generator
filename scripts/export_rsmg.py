@@ -115,6 +115,15 @@ def main():
     os.makedirs(f"{base}/{name}/textures", exist_ok=True)
     os.makedirs(tiles_dir, exist_ok=True)
     rng = np.random.default_rng(5)
+    GARE = None
+    if os.environ.get("GARE", "oui") != "non":
+        try:
+            import gare as _gare
+            if _gare.available():
+                GARE = _gare.Gare(R, ox, oy, float(os.environ.get("GARE_ROT", "0") or 0))
+                print(f"gare routiere Parkazy posee au km 0 (cap route {math.degrees(math.atan2(GARE.h[0], GARE.h[1])):.0f} deg)", flush=True)
+        except Exception as _e:  # noqa
+            print("gare routiere ignoree :", _e, flush=True)
 
     n = len(R)
     PAD = int(man.get("pad_stations", 0))          # stations de prolongement avant le depart et apres l'arrivee (scenerie seulement)
@@ -129,6 +138,10 @@ def main():
         ti = t["index"]
         tx, ty = t["origin_xy"]
         data = json.load(open(f"{W}/tiles/tile_{ti:02d}.json"))
+        if GARE is not None:
+            ncl = GARE.clip_tile(data, tx - ox, ty - oy)
+            if ncl:
+                print(f"troncon {ti}: {ncl} triangles generes retires sous la gare", flush=True)
         if COLLISION_M > 0:
             from scipy.spatial import cKDTree
             if "_rtree" not in globals():
@@ -238,9 +251,22 @@ def main():
         if os.path.exists(p):
             arr = np.loadtxt(p, delimiter=",", skiprows=1, ndmin=2)
             for sp, x, y, z, sc, rot in arr:
+                if GARE is not None and bool(GARE.inside(x + tx - ox, y + ty - oy, 0.0)):
+                    continue                                     # pas d'arbre dans la gare
                 rows.append((int(sp), x + tx - ox, z, -(y + ty - oy), sc))
         trees_all.append((ti, rows))
         print(f"troncon {ti}: {fileno} fichier(s) 3DS, {len(rows)} vegetaux", flush=True)
+
+    if GARE is not None:
+        gobjs, gtex = GARE.objects()
+        gmats = sorted({m for o in gobjs for m in o[5]})
+        gt = man["tiles"][0]["index"]
+        with open(f"{tiles_dir}/part_c{gt:02d}_90.3ds", "wb") as f:
+            f.write(write3ds(gmats, gobjs))
+        import shutil
+        for mn, src in gtex.items():
+            shutil.copyfile(src, f"{base}/{name}/textures/{mn}.png")
+        print(f"gare routiere : {sum(len(o[3]) for o in gobjs)} triangles, {len(gtex)} textures", flush=True)
 
     # plafonds de vegetation sur toute la carte, puis ecriture par troncon
     flat = [(ti, r) for ti, rows in trees_all for r in rows]
@@ -335,9 +361,13 @@ def main():
         return math.degrees(math.atan2(dx, dz))
     i0 = min(10 + PAD, n - 1)
     x, z, y = game_pos(i0)
+    hd0 = heading(i0)
+    if GARE is not None:
+        x, y, z, hd0 = GARE.spawn()
+        y -= 0.5
     open(f"{base}/{name}/spawnpoints.txt", "w").write(
-        f"# Point de depart de la carte {name}\nDepart {x:.2f} {y + 0.5:.2f} {z:.2f} {heading(i0):.1f}\n")
-    stops = [(f"Debut {man['road']}", i0)]
+        f"# Point de depart de la carte {name}\nDepart {x:.2f} {y + 0.5:.2f} {z:.2f} {hd0:.1f}\n")
+    stops = [(f"Debut {man['road']}" if GARE is None else "Gare routiere Parkazy", i0)]
     tree = None
     try:
         from scipy.spatial import cKDTree
@@ -387,7 +417,10 @@ def main():
         f.write("# Arrets de bus de la carte : nom, x, z, cap, cote (D/G), options\n")
         for nm, i in stops:
             x, z, _ = game_pos(i)
-            f.write(f"{nm.replace(',', ' ')}, {x:.2f}, {z:.2f}, {heading(i):.1f}, D, depart\n")
+            hd = heading(i)
+            if GARE is not None and nm == "Gare routiere Parkazy":
+                x, _, z, hd = GARE.spawn()
+            f.write(f"{nm.replace(',', ' ')}, {x:.2f}, {z:.2f}, {hd:.1f}, D, depart\n")
 
     # Verification : relit les fichiers .3ds comme le jeu et compte les triangles de ROUTE par troncon.
     # Une carte sans route detectee gele le jeu : on l'ecrit dans road_check.txt (dans le zip) et dans le journal.

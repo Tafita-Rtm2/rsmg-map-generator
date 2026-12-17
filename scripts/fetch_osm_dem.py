@@ -13,11 +13,12 @@ OVERPASS = [
     "https://overpass.openstreetmap.fr/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ]
+GARE_LL = (-18.8978, 47.4963)      # gare routiere Parkazy (4F2W+VG7) : km 0 des RN1, RN2 et RN4
 DEFAULT_START = {
-    "RN1": (-18.950, 47.470),      # Anosizato, Antananarivo -> vers Tsiroanomandidy
-    "RN2": (-18.9400, 47.4956),    # Anosizato Andrefana -> vers Moramanga (puis Toamasina)
+    "RN1": GARE_LL,      # Anosizato, Antananarivo -> vers Tsiroanomandidy
+    "RN2": GARE_LL,    # Anosizato Andrefana -> vers Moramanga (puis Toamasina)
     "RN7": (-18.9400, 47.4956),    # Anosizato Andrefana -> vers Antsirabe (puis Fianarantsoa)
-    "RN4": (-18.9400, 47.4956),    # Anosizato Andrefana -> vers Mahajanga
+    "RN4": GARE_LL,    # Anosizato Andrefana -> vers Mahajanga
 }
 UA = {"User-Agent": "rsmg-map-generator/1.0"}
 

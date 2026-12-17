@@ -79,6 +79,14 @@ on:
       start_lon:
         description: "Optionnel : longitude du km 0"
         default: ""
+      gare:
+        description: "Gare routiere Parkazy (Antananarivo) posee au km 0 : depart dans la cour de la gare. RN1, RN2 et RN4 partent de ce point"
+        type: choice
+        options: ["oui", "non"]
+        default: "oui"
+      gare_rot:
+        description: "Rotation supplementaire de la gare en degres (0 = automatique ; 180 si elle tombe du mauvais cote de la route)"
+        default: "0"
 
 permissions:
   contents: write
@@ -115,7 +123,7 @@ jobs:
             work/osm_extra.json
             work/dem.npz
             work/cache_meta.json
-          key: osm-v1-${{ inputs.road }}-${{ inputs.km_from }}-${{ inputs.km_to }}-${{ inputs.corridor }}-${{ inputs.far }}-${{ inputs.start_lat }}-${{ inputs.start_lon }}
+          key: osm-v2-${{ inputs.road }}-${{ inputs.km_from }}-${{ inputs.km_to }}-${{ inputs.corridor }}-${{ inputs.far }}-${{ inputs.start_lat }}-${{ inputs.start_lon }}
 
       - name: Cache - restaurer l'extrait OSM Madagascar (gros fichier)
         id: pbf_restore
@@ -142,7 +150,7 @@ jobs:
             work/osm_extra.json
             work/dem.npz
             work/cache_meta.json
-          key: osm-v1-${{ inputs.road }}-${{ inputs.km_from }}-${{ inputs.km_to }}-${{ inputs.corridor }}-${{ inputs.far }}-${{ inputs.start_lat }}-${{ inputs.start_lon }}
+          key: osm-v2-${{ inputs.road }}-${{ inputs.km_from }}-${{ inputs.km_to }}-${{ inputs.corridor }}-${{ inputs.far }}-${{ inputs.start_lat }}-${{ inputs.start_lon }}
 
       - name: Cache - sauvegarder l'extrait OSM Madagascar
         if: steps.pbf_restore.outputs.cache-matched-key == '' && hashFiles('work/madagascar.osm.pbf') != ''
@@ -160,7 +168,7 @@ jobs:
         run: python scripts/make_geometry.py --work work --grass "${{ inputs.grass }}" --corridor "${{ inputs.corridor }}" --villages "${{ inputs.villages }}" --house-detail "${{ inputs.house_detail }}" --far "${{ inputs.far }}" --terraces "${{ inputs.terraces }}" --fuel-km "${{ inputs.fuel_km }}" --pothole-depth "${{ inputs.pothole_depth }}" --pad "${{ inputs.pad }}" --props "${{ inputs.props }}" --gend-km "${{ inputs.gend_km }}" 2>&1 | tee -a run.log
 
       - name: Export RSMG (native game format, single zip)
-        run: TEX_TIERS="${{ inputs.tiers }}$([ "${{ inputs.master_4k }}" = "true" ] && echo ,ultra)" TEX_QUALITY="${{ inputs.quality }}" COLLISION_M="${{ inputs.collision_m }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log
+        run: TEX_TIERS="${{ inputs.tiers }}$([ "${{ inputs.master_4k }}" = "true" ] && echo ,ultra)" TEX_QUALITY="${{ inputs.quality }}" COLLISION_M="${{ inputs.collision_m }}" GARE="${{ inputs.gare }}" GARE_ROT="${{ inputs.gare_rot }}" python scripts/export_rsmg.py 2>&1 | tee -a run.log
 
       - name: Cache Blender
         if: inputs.blender
