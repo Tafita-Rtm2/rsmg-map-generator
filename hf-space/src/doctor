@@ -1,0 +1,31 @@
+#!/bin/bash
+# Diagnostic rapide du Space : tape simplement `doctor`
+ok() { printf '  \033[32mOK\033[0m  %s\n' "$1"; }
+ko() { printf '  \033[31mKO\033[0m  %s\n' "$1"; }
+
+echo "== Secrets =="
+for v in OPENCODE_PASSWORD NVIDIA_API_KEY GITHUB_TOKEN HF_TOKEN; do
+  [ -n "${!v:-}" ] && ok "$v" || ko "$v manquant (Settings > Secrets du Space)"
+done
+
+echo "== GitHub =="
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  r=$(curl -s -m 15 -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user)
+  code=${r##*$'\n'}
+  if [ "$code" = 200 ]; then ok "token valide : $(printf '%s' "${r%$'\n'*}" | jq -r .login)"
+  else ko "token refusé (HTTP $code) : régénère-le avec le droit « repo »"; fi
+fi
+git ls-remote https://github.com/git/git.git HEAD >/dev/null 2>&1 && ok "github.com joignable" || ko "github.com injoignable"
+[ -f "$HOME/.git-credentials" ] && ok "identifiants git en place" || ko "pas de ~/.git-credentials"
+
+echo "== Services =="
+for p in 7860 4096 7681; do
+  (echo > /dev/tcp/127.0.0.1/$p) 2>/dev/null && ok "port $p" || ko "port $p ne répond pas"
+done
+
+echo "== Sauvegarde =="
+[ -f /tmp/.restore_ok ] && ok "restauration faite, sauvegarde active" || ko "restauration non faite : HF_TOKEN (droit write) ou HF_DATASET ?"
+
+echo "== Ressources =="
+df -h /home/node | tail -1
+free -h | sed -n 2p

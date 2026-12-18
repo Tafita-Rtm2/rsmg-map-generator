@@ -1,0 +1,18 @@
+{
+	admin off
+	auto_https off
+}
+
+:7860 {
+	# Pour le ping « keepalive » (UptimeRobot / GitHub Actions), sans mot de passe
+	respond /healthz "ok" 200
+
+	handle /term* {
+		reverse_proxy 127.0.0.1:7681
+	}
+	handle {
+		reverse_proxy 127.0.0.1:4096 {
+			flush_interval -1
+		}
+	}
+}
