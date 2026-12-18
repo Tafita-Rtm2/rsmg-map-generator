@@ -13,6 +13,8 @@ DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "
 A0 = (5408.0, 110.0)           # sortie nord du rond-point (ancien repere, garde pour la compatibilite)
 CUT_X, CUT_Y = 5404.0, 135.0   # tout ce qui est a l'ouest de la route du modele (cote fleuve), au nord du rond-point, est retire
 Q_M = (5418.0, 211.0)          # axe de la route du modele, a hauteur du centre de la gare (mesure sur le modele)
+RB_M = (5412.5, 78.7)          # centre du rond-point du modele (ilot) ; sa route part vers le nord du modele
+RB_Z = 694.2                   # altitude de la chaussee du rond-point dans le modele
 F_M = (9.0, 225.0)             # sens de la route du modele a cet endroit (vers le nord du modele, un peu vers l'est)
 SPAWN_Z = 691.6                # altitude du sol de la cour au point de depart (modele)
 SPAWN = (5546.0, 145.0)        # cour de la gare
@@ -68,17 +70,33 @@ def read3ds(path):
 
 
 class Gare:
-    def __init__(self, R, ox, oy, rot_deg=0.0, gare_xy=None):
+    def __init__(self, R, ox, oy, rot_deg=0.0, gare_xy=None, rb=None):
         """R : route (x, y, z, km) ; gare_xy : position REELLE de la gare (meme repere que R). Sortie dans le repere tuile (origine = R[0])."""
         R = np.asarray(R, float)
         d = np.cumsum(np.r_[0, np.hypot(*np.diff(R[:, :2], axis=0).T)])
         iq = 0
-        if gare_xy is not None:                                  # point de la route juste en face de la gare (dans les 800 premiers m)
-            cand = np.where(d < 800.0)[0]
-            iq = int(cand[np.argmin(np.hypot(R[cand, 0] - gare_xy[0], R[cand, 1] - gare_xy[1]))])
-        j = int(np.searchsorted(d, d[iq] + 120.0))
-        j = min(max(j, iq + 1), len(R) - 1)
-        h = R[j, :2] - R[iq, :2]
+        self.qm = np.array(Q_M, float)
+        if rb is not None:
+            # CALAGE SUR LE ROND-POINT OSM : le centre du rond-point du modele est pose sur celui d'OSM (rb = x, y, rayon, repere de R),
+            # et la route du modele part dans la direction de la route de la carte qui quitte ce rond-point.
+            c = np.array(rb[:2], float)
+            cand = np.where(d < 900.0)[0]
+            iq = int(cand[np.argmin(np.hypot(R[cand, 0] - c[0], R[cand, 1] - c[1]))])
+            far = [k for k in range(iq, len(R)) if math.hypot(R[k, 0] - c[0], R[k, 1] - c[1]) >= float(rb[2]) + 45.0]
+            j = far[0] if far else min(iq + 24, len(R) - 1)
+            h = R[j, :2] - c
+            origin = c
+            self.qm = np.array(RB_M, float)
+            ref = R[iq, :2]
+        else:
+            if gare_xy is not None:                              # point de la route juste en face de la gare (dans les 800 premiers m)
+                cand = np.where(d < 800.0)[0]
+                iq = int(cand[np.argmin(np.hypot(R[cand, 0] - gare_xy[0], R[cand, 1] - gare_xy[1]))])
+            j = int(np.searchsorted(d, d[iq] + 120.0))
+            j = min(max(j, iq + 1), len(R) - 1)
+            h = R[j, :2] - R[iq, :2]
+            origin = R[iq, :2]
+            ref = R[iq, :2]
         h = h / max(np.hypot(*h), 1e-9)
         a = math.radians(rot_deg)
         h = np.array([h[0] * math.cos(a) - h[1] * math.sin(a), h[0] * math.sin(a) + h[1] * math.cos(a)])
@@ -87,12 +105,12 @@ class Gare:
         # carte, on retourne le modele (et l'ordre des sommets des triangles, pour que les faces restent visibles).
         self.mirror = False
         if gare_xy is not None:
-            cross = h[0] * (gare_xy[1] - R[iq, 1]) - h[1] * (gare_xy[0] - R[iq, 0])
+            cross = h[0] * (gare_xy[1] - origin[1]) - h[1] * (gare_xy[0] - origin[0])
             self.mirror = bool(cross > 0)
         self.sg = -1.0 if self.mirror else 1.0
         self.f_m = np.array(F_M, float) / math.hypot(*F_M)
         self.s_m = np.array([self.f_m[1], -self.f_m[0]])
-        self.Qw = R[iq, :2] - R[0, :2]
+        self.Qw = origin - R[0, :2]
         self.iq = iq
         self.z0 = float(R[iq, 2])
         self.tmin = None                                         # altitude la plus basse du sol genere retire sous la gare
@@ -110,14 +128,14 @@ class Gare:
             o["keep"] = ~((c_[:, 0] < CUT_X) & (c_[:, 1] > CUT_Y))
         self.mask = self._coverage()
         allv = np.vstack([o["V"] for o in self.objs])
-        near = (np.hypot(allv[:, 0] - Q_M[0], allv[:, 1] - Q_M[1]) < 25) & (allv[:, 2] > 688) & (allv[:, 2] < 700)
-        zA = float(np.median(allv[near, 2])) if near.any() else float(np.median(allv[allv[:, 2] > 600, 2]))
+        near = (np.hypot(allv[:, 0] - self.qm[0], allv[:, 1] - self.qm[1]) < 30) & (allv[:, 2] > 693.0) & (allv[:, 2] < 695.5)
+        zA = float(np.median(allv[near, 2])) if (near.any() and rb is not None) else (RB_Z if rb is not None else (float(np.median(allv[near, 2])) if near.any() else RB_Z))
         self.dz = self.z0 - zA
 
     # modele -> tuile
     def xy(self, p):
         p = np.asarray(p, float)
-        u, v = p[..., 0] - Q_M[0], p[..., 1] - Q_M[1]
+        u, v = p[..., 0] - self.qm[0], p[..., 1] - self.qm[1]
         a_ = (u * self.s_m[0] + v * self.s_m[1]) * self.sg      # distance a droite de l'axe de la route (miroir : a gauche)
         b_ = u * self.f_m[0] + v * self.f_m[1]                  # distance le long de la route
         return np.stack([self.Qw[0] + a_ * self.r[0] + b_ * self.h[0], self.Qw[1] + a_ * self.r[1] + b_ * self.h[1]], -1)
@@ -128,7 +146,7 @@ class Gare:
         wx, wy = q[..., 0] - self.Qw[0], q[..., 1] - self.Qw[1]
         a_ = (wx * self.r[0] + wy * self.r[1]) * self.sg
         b_ = wx * self.h[0] + wy * self.h[1]
-        return np.stack([Q_M[0] + a_ * self.s_m[0] + b_ * self.f_m[0], Q_M[1] + a_ * self.s_m[1] + b_ * self.f_m[1]], -1)
+        return np.stack([self.qm[0] + a_ * self.s_m[0] + b_ * self.f_m[0], self.qm[1] + a_ * self.s_m[1] + b_ * self.f_m[1]], -1)
 
     def _coverage(self):
         """Masque (1 m par pixel) de ce que le modele couvre VRAIMENT (sol, routes, batiments) : le sol genere n'est retire qu'a cet endroit,

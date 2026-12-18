@@ -307,6 +307,9 @@ def download_pbf(url, path):
     raise RuntimeError("Extrait OSM de Madagascar introuvable sur les miroirs")
 
 
+RB_INFO = {}          # rond-point OSM le plus proche de la gare : {"xy": (x, y), "r": rayon} (rempli par gare_prefix)
+
+
 def gare_prefix(a, fwd, pbf, osm_pbf_mod, target_xy):
     """Gare -> (reseau routier principal OSM) -> debut de la RN1 / RN2 / RN7 pres d'Anosizato : tronc commun. -> tableau de points (m) ou None.
     Avant, seules les voies etiquetees RN4 etaient utilisees : elles ne sont pas reliees entre elles dans OSM (« No path »), et la route
@@ -323,7 +326,19 @@ def gare_prefix(a, fwd, pbf, osm_pbf_mod, target_xy):
         print("reseau routier introuvable autour de la gare : pas de tronc commun", flush=True)
         return None
     G4, pos4, cls4 = nx.Graph(), {}, {}
+    RB_INFO.clear()
+    gx0, gy0 = fwd.transform(GARE_LL[1], GARE_LL[0])
+    best_rb = None
     for hw, label, w in wl:
+        if label.endswith("|RB"):
+            label = label[:-3]
+            if len(w) >= 5:
+                rx, ry = fwd.transform(np.array([t[1] for t in w]), np.array([t[2] for t in w]))
+                cx, cy = float(np.mean(rx)), float(np.mean(ry))
+                rr = float(np.mean(np.hypot(rx - cx, ry - cy)))
+                dd = math.hypot(cx - gx0, cy - gy0)
+                if rr < 80 and dd < 450 and (best_rb is None or dd < best_rb[0]):
+                    best_rb = (dd, cx, cy, rr)
         ids = [t[0] for t in w]
         x, y = fwd.transform(np.array([t[1] for t in w]), np.array([t[2] for t in w]))
         for nid, xx, yy in zip(ids, x, y):
@@ -334,6 +349,11 @@ def gare_prefix(a, fwd, pbf, osm_pbf_mod, target_xy):
             d = math.hypot(pos4[p_][0] - pos4[q_][0], pos4[p_][1] - pos4[q_][1])
             if not G4.has_edge(p_, q_) or G4[p_][q_]["weight"] > d * f:
                 G4.add_edge(p_, q_, weight=d * f, length=d, hw=hw, label=label)
+    if best_rb is not None:
+        RB_INFO.update({"xy": (best_rb[1], best_rb[2]), "r": best_rb[3]})
+        print(f"rond-point OSM de la gare : a {best_rb[0]:.0f} m du point de la gare, rayon {best_rb[3]:.0f} m", flush=True)
+    else:
+        print("aucun rond-point OSM a moins de 450 m de la gare : la gare est calee sur le point de la gare", flush=True)
     ids = list(G4.nodes)
     arr = np.array([pos4[n] for n in ids])
     # recoller les voies separees de moins de 25 m (carrefours mal fermes)
@@ -436,7 +456,8 @@ def from_pbf(a, fwd):
     save_json(f"{a.out}/osm_extra.json", {"ways": [], "nodes": []})
     save_json(f"{a.out}/road.json", {"road": a.road, "km_from": a.km_from, "km_to": min(a.km_to, a.km_from + len(P) * 5 / 1000),
                                      "origin": [ORIGIN_LAT, ORIGIN_LON], "pts": np.round(P, 2).tolist(),
-                                     "gare_xy": ([round(float(v), 2) for v in fwd.transform(GARE_LL[1], GARE_LL[0])] if (pre is not None and a.km_from == 0) else None)})
+                                     "gare_xy": ([round(float(v), 2) for v in fwd.transform(GARE_LL[1], GARE_LL[0])] if (pre is not None and a.km_from == 0) else None),
+                                     "gare_rb": ([round(RB_INFO["xy"][0], 2), round(RB_INFO["xy"][1], 2), round(RB_INFO["r"], 1)] if (pre is not None and a.km_from == 0 and RB_INFO) else None)})
     return P
 
 

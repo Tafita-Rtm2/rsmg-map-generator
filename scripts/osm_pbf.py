@@ -75,7 +75,10 @@ class NetHandler(osmium.SimpleHandler):
             return
         if not any(self.s <= la <= self.n and self.w <= lo <= self.e for _, lo, la in pts):
             return
-        self.ways.append((hw, w.tags.get("ref", "") or w.tags.get("name", ""), pts))
+        lab = w.tags.get("ref", "") or w.tags.get("name", "")
+        if w.tags.get("junction") in ("roundabout", "circular"):
+            lab += "|RB"                                        # rond-point OSM (anneau ferme) : sert a caler la gare
+        self.ways.append((hw, lab, pts))
 
 
 def net_ways(pbf, bbox):

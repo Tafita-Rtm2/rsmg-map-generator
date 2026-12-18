@@ -125,8 +125,15 @@ def main():
             except Exception:
                 pass
             if _gare.available() and _gxy:
-                GARE = _gare.Gare(R, ox, oy, float(os.environ.get("GARE_ROT", "0") or 0), (float(_gxy[0]), float(_gxy[1])))
-                print(f"gare routiere Parkazy posee a cote de la route (point {GARE.iq}, cap {math.degrees(math.atan2(GARE.h[0], GARE.h[1])):.0f} deg, "
+                _rb = None
+                try:
+                    _g = json.load(open(f"{W}/road.json")).get("gare_rb")
+                    if _g:
+                        _rb = (float(_g[0]), float(_g[1]), float(_g[2]))
+                except Exception:
+                    pass
+                GARE = _gare.Gare(R, ox, oy, float(os.environ.get("GARE_ROT", "0") or 0), (float(_gxy[0]), float(_gxy[1])), _rb)
+                print(f"gare routiere Parkazy posee {'sur le rond-point OSM' if _rb else 'a cote de la route'} (point {GARE.iq}, cap {math.degrees(math.atan2(GARE.h[0], GARE.h[1])):.0f} deg, "
                       f"{'miroir' if GARE.mirror else 'sans miroir'}, decalage z {GARE.dz:+.1f} m)", flush=True)
             elif _gare.available():
                 print("gare routiere ignoree : la route ne part pas de la gare (km_from > 0 ou pas de route gare->RN)", flush=True)
