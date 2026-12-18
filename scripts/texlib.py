@@ -514,6 +514,44 @@ def route_secondaire(S, rng=RNG):
     return base
 
 
+def route_gravier(S, rng=RNG):
+    """Route en gravier / cailloutis : gris-beige, cailloux, deux traces plus lisses."""
+    xs = (np.arange(S)[None, :] + 0.5) / S
+    base = ramp(fbm(S, S, 5, 4), [(0, (128, 118, 104)), (0.5, (158, 146, 128)), (1, (184, 172, 150))])
+    base *= (0.86 + 0.28 * fbm(S, S, S / 4, 2))[..., None]
+    wheel = np.exp(-((xs - 0.3) / 0.09) ** 2) + np.exp(-((xs - 0.7) / 0.09) ** 2)
+    base = lerp(base, np.array([118, 108, 96.0]), np.clip(wheel, 0, 1)[..., None] * 0.35)
+    k = S / 256.0
+    base = pebbles(base, int(S * S / 260), (0.8, 2.6), [(206, 196, 178), (150, 140, 124), (110, 102, 92), (176, 150, 120)], rng=rng, hscale=k)
+    return base
+
+
+def route_beton(S, rng=RNG):
+    """Dalles de beton claires avec joints et salissures."""
+    base = ramp(fbm(S, S, 4, 4), [(0, (150, 148, 142)), (1, (186, 184, 176))])
+    base *= (0.92 + 0.14 * fbm(S, S, S / 3, 2))[..., None]
+    ys, xs = np.mgrid[0:S, 0:S]
+    jx = (np.abs(((xs / S) * 1.0) % 1.0 - 0.0) < 0.006) | (np.abs(((xs / S) * 1.0) % 1.0 - 1.0) < 0.006)
+    jy = (np.abs(((ys / S) * 4.0) % 1.0) < 0.02)
+    base[jx | jy] *= 0.62
+    base = lerp(base, np.array([108, 100, 92.0]), smooth(fbm(S, S, 6, 3), 0.68, 0.86)[..., None] * 0.4)
+    base = polylines(base, crack_paths(10, S, S, S / 3, rng, wander=0.3), (70, 68, 64), 1, 0.6)
+    return base
+
+
+def route_terre(S, rng=RNG):
+    """Route de terre rouge (laterite) compactee : lisse, ornieres, cailloux, sans herbe au milieu."""
+    xs = (np.arange(S)[None, :] + 0.5) / S
+    base = ramp(fbm(S, S, 4, 4), [(0, (150, 84, 54)), (0.5, (180, 102, 64)), (1, (204, 130, 86))])
+    rut = np.exp(-((xs - 0.3) / 0.08) ** 2) + np.exp(-((xs - 0.7) / 0.08) ** 2)
+    base *= (1 - 0.2 * rut)[..., None]
+    edge = np.clip(np.abs(xs - 0.5) * 2 - 0.9, 0, 1) / 0.1
+    base = lerp(base, np.array([120, 112, 62.0]), (edge * (0.4 + 0.6 * fbm(S, S, 14, 3)))[..., None] * 0.5)
+    k = S / 256.0
+    base = pebbles(base, int(S * S / 600), (0.7, 2.2), [(206, 172, 138), (140, 90, 64), (112, 72, 56)], rng=rng, hscale=k)
+    return base
+
+
 def piste(S, rng=RNG):
     """Piste de terre : deux ornieres, bande d'herbe au milieu, bords herbeux."""
     xs = (np.arange(S)[None, :] + 0.5) / S
@@ -871,6 +909,9 @@ def build(OUT, SIZE=1024, edge_lines=None, rng=None):
     print("[texlib] road_main", flush=True)
     save(OUT, "road_minor", route_secondaire(512, rng), 88)
     save(OUT, "track", piste(512, rng), 88)
+    save(OUT, "road_gravel", route_gravier(512, rng), 88)
+    save(OUT, "road_beton", route_beton(512, rng), 88)
+    save(OUT, "road_terre", route_terre(512, rng), 88)
     for nm, base, br, sh in (("wall_white", (222, 216, 204), False, (70, 112, 76)), ("wall_ochre", (206, 170, 108), False, (60, 100, 120)),
                              ("wall_pink", (206, 150, 132), False, (76, 108, 70)), ("wall_brick", (164, 86, 60), True, (110, 70, 40)),
                              ("wall_green", (150, 178, 150), False, (130, 70, 50))):

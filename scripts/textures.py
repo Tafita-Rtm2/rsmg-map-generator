@@ -367,6 +367,9 @@ def main():
     ground("forest", (52, 58, 34), (86, 70, 44), speck=0.25)
     ground("paddy", (112, 138, 62), (150, 150, 80))
     ground("mud", (92, 70, 50), (118, 92, 66))
+    ground("road_gravel", (140, 130, 116), (180, 168, 148), speck=0.3, pebbles=(200, 190, 170))
+    ground("road_beton", (150, 148, 142), (186, 184, 176), speck=0.1)
+    ground("road_terre", (160, 90, 58), (196, 120, 80), speck=0.2, pebbles=(200, 160, 130))
     ground("water", (74, 92, 86), (96, 110, 100), speck=0.05)
     ground("shoulder", (150, 128, 100), (176, 160, 138), speck=0.3, pebbles=(200, 190, 170))
 

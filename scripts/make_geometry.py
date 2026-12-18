@@ -30,7 +30,7 @@ OFFS_POS = [ROAD_HALF, ROAD_HALF + 0.3, SHOULDER, 6.4, 7.8, 9.3, 11, 15, 20, 27,
 # TILE_SCALE (env, defaut 1.0) les multiplie ; 1.6 redonne a peu pres l'ancien rendu.
 _TS = float(os.environ.get("TILE_SCALE", "1.0"))
 TEXM = {k: v * _TS for k, v in {"grass": 4.5, "laterite": 3.5, "rock": 4.5, "forest": 4.0, "paddy": 3.5, "mud": 3.0, "water": 10, "shoulder": 2.4, "falaise": 5.0}.items()}
-KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND"}
+KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND", "road_gravel": "GND", "road_beton": "GND", "road_terre": "GND"}
 for _m in TEXM:
     KIND[_m] = "GND"
 KIND.update(cm.KIND_HINT)
@@ -678,7 +678,17 @@ def main():
         if (dmain < 10).mean() > 0.9:
             continue
         ok = shapely.contains_xy(corridor, samp[:, 0], samp[:, 1]) & (dmain > ROAD_HALF + 0.2)
-        mat = "track" if (hw in ("track", "path") or t.get("surface", "") in UNPAVED) else "road_minor"
+        sf_t = t.get("surface", "")
+        if hw in ("track", "path"):
+            mat = "track"
+        elif sf_t in ("gravel", "fine_gravel", "compacted", "pebblestone"):
+            mat = "road_gravel"                                  # cailloutis
+        elif sf_t in ("concrete", "concrete:plates", "concrete:lanes"):
+            mat = "road_beton"                                   # dalles de beton
+        elif sf_t in UNPAVED:
+            mat = "road_terre"                                   # terre rouge compactee
+        else:
+            mat = "road_minor"
         if mat == "road_minor" and (t.get("surface", "") in PAVES or hw in ("living_street", "pedestrian")):
             mat = "road_pave"                                    # rues pavees (villes, places)
         if hw in ("footway", "pedestrian", "cycleway", "steps") and t.get("surface", "") not in UNPAVED:

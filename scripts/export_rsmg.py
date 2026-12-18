@@ -38,7 +38,7 @@ GSIZE = _G.get(QUALITY, _G["medium"])
 TIERS = [t for t in os.environ.get("TEX_TIERS", "").split(",") if t.strip()]
 ROAD_SIZE = _tt.TIER_ROAD.get(QUALITY, (1024, 4096))
 TEXSIZE = {"road_main": ROAD_SIZE,
-           "road_minor": (512, 512), "road_pave": (512, 512), "track": (512, 512), "cable": (16, 16), "ligne": (16, 16), "water_surface": (256, 256), "pole": (512, 512), "beton": (512, 512), "bois": (512, 512), "trottoir": (512, 512)}
+           "road_minor": (512, 512), "road_pave": (512, 512), "track": (512, 512), "road_gravel": (512, 512), "road_beton": (512, 512), "road_terre": (512, 512), "cable": (16, 16), "ligne": (16, 16), "water_surface": (256, 256), "pole": (512, 512), "beton": (512, 512), "bois": (512, 512), "trottoir": (512, 512)}
 for _k, _v in GSIZE.items():
     TEXSIZE[_k] = (_v, _v)
 GROUND = {"grass", "laterite", "rock", "forest", "paddy", "mud", "shoulder", "falaise", "water"}
