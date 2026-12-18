@@ -1,0 +1,73 @@
+Installing collected packages: urllib3, pyparsing, pillow, numpy, networkx, idna, click, charset_normalizer, certifi, attrs, shapely, scipy, requests, pyproj, mapbox-earcut, cligj, click-plugins, affine, rasterio, osmium
+
+Successfully installed affine-3.0.1 attrs-26.1.0 certifi-2026.11.20 charset_normalizer-3.5.3 click-8.5.1 click-plugins-1.1.1.2 cligj-0.7.2 idna-3.22 mapbox-earcut-2.1.0 networkx-3.6.1 numpy-2.4.6 osmium-4.4.0 pillow-13.0.0 pyparsing-3.3.4 pyproj-3.7.2 rasterio-1.4.4 requests-2.34.2 scipy-1.17.1 shapely-2.2.0 urllib3-2.8.1
+CACHE COMPLET (route + OSM + relief) : 10.0 km, aucun telechargement
+[texlib] grass
+[texlib] shoulder
+[texlib] laterite
+[texlib] falaise
+[texlib] forest
+[texlib] paddy
+[texlib] mud
+[texlib] rock
+[texlib] water
+[texlib] water_surface
+[texlib] road_main
+[texlib] termine
+[texture] Jovena <- assets/jovena.jpg
+[texture] sac de charbon <- assets/sac_charbon.jpg
+[texture] cash point <- assets/cashpoint.jpg
+[textures maisons] briques, enduits, tuiles, toles, portes et fenetres
+[textures commerce] vitrines garnies, station, produits, sacs, personnages
+[photo] ignore : No module named 'photo_tex'
+textures pretes : 86 fichiers
+digues : 2295 m de route en rizieres / zones d'eau
+cours d'eau : 30, ponts : 3
+lacets / branches voisines : 610 m de route, 299 quadrilateres de relief retires
+nids-de-poule : 1244, taches de terre : 45, bandes de terre : 6
+batiments OSM : 10442 dans les donnees, 10426 construits (745 rognes au bord d'une route, 1 recules, 16 inexploitables)
+stations-service : 7 (OSM 7, ajoutees 0), abribus : 24
+maisons ajoutees (villages) : 835
+lignes electriques OSM : 0, poteaux ajoutes dans les villages : 100
+lampadaires : 119, passages pietons : 0
+bornes : 9, panneaux : 16, plaques d'entree / pub : 11
+etals : 89, cash points : 6, piles de sacs : 0
+props : 89 passants/clients, 2 gendarmes dans 1 postes, 19 vehicules (plafonds 166 / 63)
+surfaces d'eau : 29
+OSM en plus : barrieres 637, rochers 0, structures 1
+rochers : 75, plaques d'egout : 109, marches : 20, ponts a arches : 3
+arbres : 361601
+termine : 6 troncons
+gare routiere Parkazy posee sur le rond-point OSM (point 13, cap 61 deg, sans miroir, decalage z +555.1 m)
+troncon 0: 71266 triangles generes retires sous la gare
+troncon 0: collision au sol dans 10 m de la route (155621 triangles lointains sans collision)
+troncon 0: 8 fichier(s) 3DS, 67746 vegetaux
+troncon 1: collision au sol dans 10 m de la route (100788 triangles lointains sans collision)
+troncon 1: 8 fichier(s) 3DS, 73114 vegetaux
+troncon 2: collision au sol dans 10 m de la route (166403 triangles lointains sans collision)
+troncon 2: 6 fichier(s) 3DS, 75099 vegetaux
+troncon 3: collision au sol dans 10 m de la route (128013 triangles lointains sans collision)
+troncon 3: 5 fichier(s) 3DS, 74642 vegetaux
+troncon 4: collision au sol dans 10 m de la route (98012 triangles lointains sans collision)
+troncon 4: 5 fichier(s) 3DS, 67798 vegetaux
+troncon 5: collision au sol dans 10 m de la route (334 triangles lointains sans collision)
+/home/runner/work/rsmg-map-generator/rsmg-map-generator/scripts/export_rsmg.py:269: UserWarning: loadtxt: input contained no data: "work/tiles/tile_05_trees.csv"
+  arr = np.loadtxt(p, delimiter=",", skiprows=1, ndmin=2)
+troncon 5: 1 fichier(s) 3DS, 0 vegetaux
+gare routiere : 91 vehicules gares
+gare routiere : 114518 triangles, 22 textures
+part_traffic.3ds | 0 | 0 | 0
+# total : 1629554 triangles de route dans 35 fichiers
+# ATTENTION : 1 fichier(s) sans aucune route reconnue par le jeu : part_c00_90.3ds
+ATTENTION : 1 fichier(s) .3ds sans route reconnue (voir road_check.txt)
+[qualite medium] memoire textures estimee en GPU : 259 Mo  (>250 Mo : lourd pour les petits telephones, utiliser quality=low)
+arbres : tiles/rn1_km0-10/c00/trees.txt
+arbres : tiles/rn1_km0-10/c01/trees.txt
+arbres : tiles/rn1_km0-10/c02/trees.txt
+arbres : tiles/rn1_km0-10/c03/trees.txt
+arbres : tiles/rn1_km0-10/c04/trees.txt
+arbres : tiles/rn1_km0-10/c05/trees.txt
+
+Index fabriqué : 191 zones, 175287 végétaux, 0 bâtiments, 2.5 Mo -> /home/runner/work/rsmg-map-generator/rsmg-map-generator/rsmg_out/RSMG/maps/rn1_km0-10/scenery_idx
+Publie ce dossier `scenery_idx` AVEC la carte (même dossier que trees.txt).
+rn1_km0-10_RSMG.zip 107.52 Mo
