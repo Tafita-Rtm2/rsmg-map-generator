@@ -380,14 +380,11 @@ def roche(S, rng=RNG):
 
 
 def eau(S, rng=RNG):
-    """Eau SALE de Madagascar : rouge-brun boueux (laterite en suspension), filets plus clairs, plaques de vase verdatre, mousse sale."""
     t = fbm(S, S, 3, 4)
-    base = ramp(t, [(0, (96, 66, 44)), (0.5, (128, 90, 60)), (1, (160, 118, 82))])
-    vase = smooth(fbm(S, S, 7, 3) - 0.55, 0, 0.25)                       # plaques de vase / algues sales
-    base = lerp(base, np.array([88, 92, 58.0]), vase * 0.55)
+    base = ramp(t, [(0, (54, 78, 66)), (0.5, (72, 96, 82)), (1, (98, 120, 102))])
     rip = np.abs(noise(S, S, 22))
-    base = lerp(base, np.array([190, 160, 128.0]), smooth(0.1 - rip, 0, 0.1) * 0.30)   # courants / mousse sale
-    return base * (0.92 + 0.14 * fbm(S, S, 50, 2))[..., None]
+    base = lerp(base, np.array([170, 186, 180.0]), smooth(0.1 - rip, 0, 0.1) * 0.25)
+    return base * (0.94 + 0.12 * fbm(S, S, 50, 2))[..., None]
 
 
 # ----------------------------------------------------------------------------- route

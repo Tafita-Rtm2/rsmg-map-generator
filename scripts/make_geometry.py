@@ -660,13 +660,24 @@ def main():
                 tg /= np.maximum(np.hypot(tg[:, 0], tg[:, 1]), 1e-9)[:, None]
                 nn = np.column_stack([-tg[:, 1], tg[:, 0]])
                 L = r[:, None, :] + nn[:, None, :] * np.array([-wd / 2, wd / 2])[None, :, None]
-                zz = terrain_h(L[..., 0], L[..., 1]) + 0.08
+                # hauteur : le MAX du relief sur toute la largeur (+ 0.3 m) et lissee le long de la route -> la chaussee ne passe plus sous le maillage
+                # grossier du sol (trous / morceaux manquants) ; meme hauteur des deux bords : plus de dalle penchee.
+                zc_ = np.maximum(terrain_h(r[:, 0], r[:, 1]), np.max(terrain_h(L[..., 0], L[..., 1]), axis=1))
+                zc_ = np.maximum(gaussian_filter1d(zc_, 1.5, mode="nearest"), zc_ - 0.05) + 0.30
+                zz = np.repeat(zc_[:, None], 2, axis=1)
                 sd = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(r, axis=0).T))])
                 Vv = np.stack([L[..., 0], L[..., 1], zz], -1).reshape(-1, 3)
                 UVv = np.stack([np.tile([0.0, 1.0], (len(r), 1)), np.repeat((sd / (4.0 * wd if mat == "road_main" else 5.0))[:, None], 2, axis=1)], -1).reshape(-1, 2)
                 k = np.arange(len(r) - 1)
                 Fv = np.concatenate([np.stack([2 * k, 2 * k + 2, 2 * k + 3], 1), np.stack([2 * k, 2 * k + 3, 2 * k + 1], 1)], 0)
                 A(mat).add(Vv, UVv, Fv)
+                if big or rbt:                                         # trottoirs des deux cotes (ronds-points, virages, bretelles)
+                    for sgn_ in (-1.0, 1.0):
+                        e0_ = r + nn * (sgn_ * wd / 2)
+                        e1_ = r + nn * (sgn_ * (wd / 2 + 1.5))
+                        Vt = np.stack([np.stack([e0_[:, 0], e0_[:, 1], zc_ + 0.10], -1), np.stack([e1_[:, 0], e1_[:, 1], zc_ + 0.10], -1)], 1).reshape(-1, 3)
+                        UVt = np.stack([np.tile([0.0, 1.0], (len(r), 1)), np.repeat((sd / 6.0)[:, None], 2, axis=1)], -1).reshape(-1, 2)
+                        A("trottoir").add(Vt, UVt, Fv if sgn_ > 0 else Fv[:, ::-1])
                 minor_lines.append(LineString(r).buffer(wd / 2 + 1.5))
                 minor_tight.append(LineString(r).buffer(wd / 2 + 0.15))
             run = []

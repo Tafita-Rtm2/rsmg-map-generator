@@ -11,6 +11,7 @@ import numpy as np
 
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "gare")
 A0 = (5408.0, 110.0)           # sortie nord du rond-point (ancien repere, garde pour la compatibilite)
+CUT_X, CUT_Y = 5404.0, 135.0   # tout ce qui est a l'ouest de la route du modele (cote fleuve), au nord du rond-point, est retire
 Q_M = (5418.0, 211.0)          # axe de la route du modele, a hauteur du centre de la gare (mesure sur le modele)
 F_M = (9.0, 225.0)             # sens de la route du modele a cet endroit (vers le nord du modele, un peu vers l'est)
 SPAWN_Z = 691.6                # altitude du sol de la cour au point de depart (modele)
@@ -102,6 +103,12 @@ class Gare:
                 if o["V"] is None or o["F"] is None:
                     continue
                 self.objs.append(o)
+        # moitie du modele qui n'existe pas en vrai (cote fleuve) : retiree. Dans le modele, la gare est a l'EST de la route (x > ~5404) ;
+        # a l'ouest (champ vert + structure ronde) il n'y a que l'Ikopa et la digue.
+        for o in self.objs:
+            c_ = o["V"][o["F"]].mean(1)
+            o["keep"] = ~((c_[:, 0] < CUT_X) & (c_[:, 1] > CUT_Y))
+        self.mask = self._coverage()
         allv = np.vstack([o["V"] for o in self.objs])
         near = (np.hypot(allv[:, 0] - Q_M[0], allv[:, 1] - Q_M[1]) < 25) & (allv[:, 2] > 688) & (allv[:, 2] < 700)
         zA = float(np.median(allv[near, 2])) if near.any() else float(np.median(allv[allv[:, 2] > 600, 2]))
@@ -123,10 +130,38 @@ class Gare:
         b_ = wx * self.h[0] + wy * self.h[1]
         return np.stack([Q_M[0] + a_ * self.s_m[0] + b_ * self.f_m[0], Q_M[1] + a_ * self.s_m[1] + b_ * self.f_m[1]], -1)
 
+    def _coverage(self):
+        """Masque (1 m par pixel) de ce que le modele couvre VRAIMENT (sol, routes, batiments) : le sol genere n'est retire qu'a cet endroit,
+        sinon l'emprise rectangulaire (546 x 325 m) laissait un grand trou blanc ou le modele est vide."""
+        from PIL import Image, ImageDraw
+        from scipy.ndimage import binary_dilation, binary_fill_holes
+        x0, y0, x1, y1 = BBOX
+        W, H = int(x1 - x0) + 1, int(y1 - y0) + 1
+        im = Image.new("L", (W, H), 0)
+        dr = ImageDraw.Draw(im)
+        for o in self.objs:
+            if o["name"].endswith(("gnd010", "mat010")):
+                continue
+            V, F = o["V"], o["F"][o["keep"]]
+            if not len(F):
+                continue
+            P = V[F]
+            P = P[P[:, :, 2].min(1) >= 678]
+            for tri in P:
+                dr.polygon([(float(q[0] - x0), float(q[1] - y0)) for q in tri], fill=255)
+        m = np.array(im) > 0
+        m = binary_fill_holes(binary_dilation(m, iterations=2))
+        return m                                                  # indice [y, x]
+
     def inside(self, x, y, margin=1.5):
         m = self.inv(np.stack([np.asarray(x, float), np.asarray(y, float)], -1))
         x0, y0, x1, y1 = BBOX
-        return (m[..., 0] > x0 + margin) & (m[..., 0] < x1 - margin) & (m[..., 1] > y0 + margin) & (m[..., 1] < y1 - margin)
+        ix = np.floor(m[..., 0] - x0).astype(int)
+        iy = np.floor(m[..., 1] - y0).astype(int)
+        ok = (ix >= 0) & (ix < self.mask.shape[1]) & (iy >= 0) & (iy < self.mask.shape[0])
+        out = np.zeros(ok.shape, bool)
+        out[ok] = self.mask[iy[ok], ix[ok]]
+        return out
 
     def clip_tile(self, data, dx, dy):
         """Retire des donnees d'un troncon les triangles generes dont le centre est dans l'emprise de la gare (dx, dy = decalage tuile -> repere sortie)."""
@@ -173,6 +208,9 @@ class Gare:
                 fm[idx] = gi
                 tex[nm] = os.path.join(DIR, mn + ".png")
             if not names:
+                continue
+            F, fm = F[o["keep"]], fm[o["keep"]]
+            if not len(F):
                 continue
             # murs de la jupe : la photo y etait etiree en bandes verticales multicolores ; chaque face prend la couleur du bord haut
             sk = (V0[F if not self.mirror else F[:, ::-1]][:, :, 2] < 678).any(1) if UV is not None else np.zeros(len(F), bool)
