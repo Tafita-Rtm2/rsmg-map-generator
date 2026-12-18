@@ -80,11 +80,18 @@ class Gare:
             # CALAGE SUR LE ROND-POINT OSM : le centre du rond-point du modele est pose sur celui d'OSM (rb = x, y, rayon, repere de R),
             # et la route du modele part dans la direction de la route de la carte qui quitte ce rond-point.
             c = np.array(rb[:2], float)
-            cand = np.where(d < 900.0)[0]
+            cand = np.where(d < 1800.0)[0]
             iq = int(cand[np.argmin(np.hypot(R[cand, 0] - c[0], R[cand, 1] - c[1]))])
-            far = [k for k in range(iq, len(R)) if math.hypot(R[k, 0] - c[0], R[k, 1] - c[1]) >= float(rb[2]) + 45.0]
-            j = far[0] if far else min(iq + 24, len(R) - 1)
-            h = R[j, :2] - c
+            # la route du modele part du rond-point VERS LA GARE : c'est-a-dire en arriere sur la route de la carte (d'ou l'on vient),
+            # sinon vers le point de la gare si le rond-point est au tout debut de la route.
+            back = [k for k in range(iq, -1, -1) if math.hypot(R[k, 0] - c[0], R[k, 1] - c[1]) >= float(rb[2]) + 45.0]
+            if back:
+                h = R[back[0], :2] - c
+            elif gare_xy is not None:
+                h = np.array(gare_xy, float) - c
+            else:
+                far = [k for k in range(iq, len(R)) if math.hypot(R[k, 0] - c[0], R[k, 1] - c[1]) >= float(rb[2]) + 45.0]
+                h = c - R[far[0], :2] if far else np.array([0.0, 1.0])
             origin = c
             self.qm = np.array(RB_M, float)
             ref = R[iq, :2]

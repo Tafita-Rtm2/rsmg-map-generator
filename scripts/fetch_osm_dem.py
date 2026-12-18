@@ -328,17 +328,21 @@ def gare_prefix(a, fwd, pbf, osm_pbf_mod, target_xy):
     G4, pos4, cls4 = nx.Graph(), {}, {}
     RB_INFO.clear()
     gx0, gy0 = fwd.transform(GARE_LL[1], GARE_LL[0])
-    best_rb = None
+    rings, node_labels = [], {}
     for hw, label, w in wl:
-        if label.endswith("|RB"):
+        isrb = label.endswith("|RB")
+        if isrb:
             label = label[:-3]
             if len(w) >= 5:
                 rx, ry = fwd.transform(np.array([t[1] for t in w]), np.array([t[2] for t in w]))
                 cx, cy = float(np.mean(rx)), float(np.mean(ry))
                 rr = float(np.mean(np.hypot(rx - cx, ry - cy)))
                 dd = math.hypot(cx - gx0, cy - gy0)
-                if rr < 80 and dd < 450 and (best_rb is None or dd < best_rb[0]):
-                    best_rb = (dd, cx, cy, rr)
+                if rr < 80 and dd < 1200:
+                    rings.append((dd, cx, cy, rr, {t[0] for t in w}, label))
+        else:
+            for t in w:
+                node_labels.setdefault(t[0], set()).add(label)
         ids = [t[0] for t in w]
         x, y = fwd.transform(np.array([t[1] for t in w]), np.array([t[2] for t in w]))
         for nid, xx, yy in zip(ids, x, y):
@@ -349,11 +353,20 @@ def gare_prefix(a, fwd, pbf, osm_pbf_mod, target_xy):
             d = math.hypot(pos4[p_][0] - pos4[q_][0], pos4[p_][1] - pos4[q_][1])
             if not G4.has_edge(p_, q_) or G4[p_][q_]["weight"] > d * f:
                 G4.add_edge(p_, q_, weight=d * f, length=d, hw=hw, label=label)
+    best_rb = None
+    for dd, cx, cy, rr, rids, lab in sorted(rings):
+        refs = set()
+        for nid in rids:
+            refs |= {l for l in node_labels.get(nid, ()) if any(ch.isdigit() for ch in l)}
+        print(f"  rond-point OSM a {dd:.0f} m de la gare (rayon {rr:.0f} m) : routes numerotees reliees = {sorted(refs) or 'aucune'}", flush=True)
+        key = (len(refs), -dd)                               # le rond-point de la gare = celui ou se separent les nationales (RN4 / RN1 / ...)
+        if best_rb is None or key > best_rb[0]:
+            best_rb = (key, dd, cx, cy, rr)
     if best_rb is not None:
-        RB_INFO.update({"xy": (best_rb[1], best_rb[2]), "r": best_rb[3]})
-        print(f"rond-point OSM de la gare : a {best_rb[0]:.0f} m du point de la gare, rayon {best_rb[3]:.0f} m", flush=True)
+        RB_INFO.update({"xy": (best_rb[2], best_rb[3]), "r": best_rb[4]})
+        print(f"rond-point OSM retenu pour la gare : a {best_rb[1]:.0f} m du point de la gare, rayon {best_rb[4]:.0f} m", flush=True)
     else:
-        print("aucun rond-point OSM a moins de 450 m de la gare : la gare est calee sur le point de la gare", flush=True)
+        print("aucun rond-point OSM a moins de 1200 m de la gare : la gare est calee sur le point de la gare", flush=True)
     ids = list(G4.nodes)
     arr = np.array([pos4[n] for n in ids])
     # recoller les voies separees de moins de 25 m (carrefours mal fermes)
