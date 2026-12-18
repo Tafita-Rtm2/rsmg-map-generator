@@ -611,6 +611,46 @@ def main():
     UNPAVED = {"unpaved", "dirt", "ground", "gravel", "sand", "earth", "mud", "grass", "compacted", "fine_gravel"}
     PAVES = {"paving_stones", "cobblestone", "sett", "unhewn_cobblestone", "paving_stones:30", "stone", "pavers"}
     minor_lines, minor_tight = [], []
+    # noeuds de jonction : points partages par au moins 2 voies (entrees de ronds-points, carrefours) -> trottoirs interrompus, coins arrondis
+    from collections import Counter
+    from scipy.spatial import cKDTree as _KD
+    _cnt = Counter()
+    for w_ in minor:
+        if w_["tags"].get("highway", "") in WID:
+            for q_ in set((round(float(q[0]), 1), round(float(q[1]), 1)) for q in w_["pts"]):
+                _cnt[q_] += 1
+    _jn = np.array([k for k, v in _cnt.items() if v >= 2], float).reshape(-1, 2)
+    jn_tree = _KD(_jn) if len(_jn) else None
+    _isl_done = set()
+
+    def _is_rbt(w_):
+        t_ = w_["tags"]
+        hw_ = t_.get("highway", "")
+        return t_.get("junction") in ("roundabout", "circular") or (len(w_["pts"]) >= 6 and tuple(w_["pts"][0]) == tuple(w_["pts"][-1]) and LineString(w_["pts"]).length < 420 and hw_ not in ("footway", "path", "steps", "pedestrian", "service", "track"))
+    _rn = [q for w_ in minor if w_["tags"].get("highway", "") in WID and len(w_["pts"]) >= 2 and _is_rbt(w_) for q in w_["pts"]]
+    rn_tree = _KD(np.array(_rn, float).reshape(-1, 2)) if _rn else None
+
+    def tri_mesh(mat_, a_, b_, c_, z_):
+        V_ = np.array([[a_[0], a_[1], z_], [b_[0], b_[1], z_], [c_[0], c_[1], z_]], float)
+        cr_ = (b_[0] - a_[0]) * (c_[1] - a_[1]) - (b_[1] - a_[1]) * (c_[0] - a_[0])
+        F_ = np.array([[0, 1, 2]] if cr_ > 0 else [[0, 2, 1]])
+        A(mat_).add(V_, V_[:, :2] / 3.0, F_)
+    _bc = np.array([[q_[0].centroid.x, q_[0].centroid.y] for q_ in bways], float).reshape(-1, 2)
+    bc_tree = _KD(_bc) if len(_bc) else None
+
+    def mark_strip(r_, nn_, z_, off_, wl_, on_, sd_):
+        """Bande blanche (ligne) a decalage off_ (m) du centre ; on_ : echantillons ou elle existe."""
+        n_ = len(r_)
+        if n_ < 2 or not np.any(on_[:-1] & on_[1:]):
+            return
+        o_ = np.broadcast_to(np.asarray(off_, float), (n_,))
+        a_ = r_ + nn_ * (o_ - wl_ / 2)[:, None]
+        b_ = r_ + nn_ * (o_ + wl_ / 2)[:, None]
+        V_ = np.stack([np.stack([a_[:, 0], a_[:, 1], z_ + 0.035], -1), np.stack([b_[:, 0], b_[:, 1], z_ + 0.035], -1)], 1).reshape(-1, 3)
+        UV_ = np.stack([np.tile([0.0, 1.0], (n_, 1)), np.repeat((sd_ / 4.0)[:, None], 2, axis=1)], -1).reshape(-1, 2) * 0.5 + 0.25
+        k_ = np.arange(n_ - 1)[on_[:-1] & on_[1:]]
+        F_ = np.concatenate([np.stack([2 * k_, 2 * k_ + 2, 2 * k_ + 3], 1), np.stack([2 * k_, 2 * k_ + 3, 2 * k_ + 1], 1)], 0)
+        A("ligne").add(V_, UV_, F_)
     for w in minor:
         t = w["tags"]
         hw = t.get("highway", "")
@@ -646,24 +686,35 @@ def main():
         if big or rbt:
             mat = "road_main"                                          # routes importantes et ronds-points : meme belle texture que la route principale
         wd = WID[hw]
+        rb_c, rb_r = None, 0.0
         if rbt:
-            wd = max(wd, 8.0)
+            P_rb = np.array(w["pts"], float)
+            rb_c = P_rb.mean(axis=0)
+            rb_r = float(np.mean(np.hypot(P_rb[:, 0] - rb_c[0], P_rb[:, 1] - rb_c[1])))
+            wd = max(wd, 8.0, min(11.0, 0.35 * rb_r))
         try:
             wd = float(str(t.get("width", "")).split()[0].replace(",", ".")) if t.get("width") else wd
         except ValueError:
             pass
         wd = float(np.clip(wd, 1.2, 14.0))
-        run = []
-        for pt, good in list(zip(samp, ok)) + [(None, False)]:
+        run, run_d = [], []
+        for pt, good, dm_ in list(zip(samp, ok, dmain)) + [(None, False, 0.0)]:
             if good:
                 run.append(pt)
+                run_d.append(dm_)
                 continue
             if len(run) >= 2:
                 r = np.array(run)
+                dm_a = np.array(run_d)
+                # evasement a l'embranchement : la route laterale s'elargit en arrondi vers la route principale (coins arrondis)
+                dj_ = jn_tree.query(r)[0] if jn_tree is not None else np.full(len(r), 1e9)
+                dm_a = np.minimum(dm_a, dj_ + ROAD_HALF)
+                fl_ = np.clip((ROAD_HALF + 10.0 - dm_a) / 10.0, 0.0, 1.0) if (not rbt and hw not in ("footway", "path", "steps", "cycleway")) else np.zeros(len(r))
+                wv_ = wd + 7.0 * fl_ * fl_ * (3 - 2 * fl_)
                 tg = np.gradient(r, axis=0)
                 tg /= np.maximum(np.hypot(tg[:, 0], tg[:, 1]), 1e-9)[:, None]
                 nn = np.column_stack([-tg[:, 1], tg[:, 0]])
-                L = r[:, None, :] + nn[:, None, :] * np.array([-wd / 2, wd / 2])[None, :, None]
+                L = r[:, None, :] + nn[:, None, :] * (np.array([-0.5, 0.5])[None, :, None] * wv_[:, None, None])
                 # hauteur : le MAX du relief sur toute la largeur (+ 0.3 m) et lissee le long de la route -> la chaussee ne passe plus sous le maillage
                 # grossier du sol (trous / morceaux manquants) ; meme hauteur des deux bords : plus de dalle penchee.
                 zc_ = np.maximum(terrain_h(r[:, 0], r[:, 1]), np.max(terrain_h(L[..., 0], L[..., 1]), axis=1))
@@ -676,15 +727,81 @@ def main():
                 Fv = np.concatenate([np.stack([2 * k, 2 * k + 2, 2 * k + 3], 1), np.stack([2 * k, 2 * k + 3, 2 * k + 1], 1)], 0)
                 A(mat).add(Vv, UVv, Fv)
                 if big or rbt:                                         # trottoirs des deux cotes (ronds-points, virages, bretelles)
+                    if bc_tree is not None:
+                        in_town = np.array([len(v) >= 6 for v in bc_tree.query_ball_point(r, 60.0)])
+                    else:
+                        in_town = np.zeros(len(r), bool)
+                    keep_sw = dj_ > (6.0 if rbt else 5.5)
+                    if not rbt:
+                        keep_sw = keep_sw & in_town               # trottoir continu autour du rond-point, interrompu seulement a l'embouchure de chaque route
+                    km_ = keep_sw[:-1] & keep_sw[1:]
+                    nf_ = len(r) - 1
+                    Fsw = np.concatenate([Fv[:nf_][km_], Fv[nf_:][km_]], 0)
                     for sgn_ in (-1.0, 1.0):
-                        e0_ = r + nn * (sgn_ * wd / 2)
-                        e1_ = r + nn * (sgn_ * (wd / 2 + 1.5))
+                        e0_ = r + nn * (sgn_ * wv_ / 2)[:, None]
+                        e1_ = r + nn * (sgn_ * (wv_ / 2 + 1.5))[:, None]
                         Vt = np.stack([np.stack([e0_[:, 0], e0_[:, 1], zc_ + 0.10], -1), np.stack([e1_[:, 0], e1_[:, 1], zc_ + 0.10], -1)], 1).reshape(-1, 3)
                         UVt = np.stack([np.tile([0.0, 1.0], (len(r), 1)), np.repeat((sd / 6.0)[:, None], 2, axis=1)], -1).reshape(-1, 2)
-                        A("trottoir").add(Vt, UVt, Fv if sgn_ > 0 else Fv[:, ::-1])
+                        if len(Fsw):
+                            A("trottoir").add(Vt, UVt, Fsw if sgn_ > 0 else Fsw[:, ::-1])
+                if mat in ("road_main", "road_minor", "road_pave") and hw not in ("footway", "path", "steps", "pedestrian", "cycleway") and wd >= 4.0:
+                    on_j = dj_ > (6.5 if rbt else 5.5)
+                    if (not rbt) and rn_tree is not None:
+                        _dr0 = rn_tree.query(r)[0]
+                        if min(_dr0[0], _dr0[-1]) < 4.0 and abs(_dr0[-1] - _dr0[0]) > 25.0:
+                            on_j = on_j & ~((_dr0 > 9.5) & (_dr0 < 20.5))          # pas de ligne sur l'ilot separateur
+                    dash = ((sd % 9.0) < 4.6) & on_j
+                    mark_strip(r, nn, zc_, 0.0, 0.14, dash, sd)                       # ligne axiale discontinue
+                    if big or rbt:                                                    # lignes de rive continues
+                        for sg_ in (-1.0, 1.0):
+                            mark_strip(r, nn, zc_, sg_ * (wv_ / 2 - 0.3), 0.12, on_j, sd)
+                    if not rbt and wd >= 5.0 and rn_tree is not None:
+                        dr_ = rn_tree.query(r)[0]
+                        if min(dr_[0], dr_[-1]) < 4.0 and abs(dr_[-1] - dr_[0]) > 25.0:       # route qui arrive sur un rond-point
+                            at_start = dr_[0] < dr_[-1]
+                            seq_ = list(range(len(r))) if at_start else list(range(len(r) - 1, -1, -1))
+                            def find_(T_):
+                                return next((k for k in seq_ if dr_[k] >= T_), None)
+                            ka_, kb_ = find_(11.0), find_(19.0)
+                            if ka_ is not None and kb_ is not None and ka_ != kb_:
+                                hb_ = min(1.1, wd * 0.2)
+                                for off_h, zz_, mm_ in ((0.3, 0.14, "trottoir"), (0.0, 0.17, "grass")):
+                                    tri_mesh(mm_, r[ka_] + nn[ka_] * (hb_ + off_h), r[ka_] - nn[ka_] * (hb_ + off_h), r[kb_], float(zc_[ka_]) + zz_)   # ilot triangulaire (separateur) a l'entree
+                            kc_, kd_ = find_(23.0), find_(27.0)
+                            if kc_ is not None and kd_ is not None and kc_ != kd_:
+                                sgl_ = 1.0 if at_start else -1.0
+                                lane_ = nn[kc_] * (sgl_ * wd * 0.25)
+                                lane2_ = nn[kd_] * (sgl_ * wd * 0.25)
+                                tri_mesh("ligne", r[kc_] + lane_ + nn[kc_] * 0.7, r[kc_] + lane_ - nn[kc_] * 0.7, r[kd_] + lane2_, float(zc_[kc_]) + 0.04)   # triangle « cedez le passage »
+                    if not rbt and wd >= 4.5:                                         # passage pieton + ligne d'arret a l'entree de chaque carrefour
+                        for k_ in range(len(r) - 1):
+                            if (dj_[k_] - 9.0) * (dj_[k_ + 1] - 9.0) < 0 and min(dj_[k_], dj_[k_ + 1]) < 9.0:
+                                ang_ = math.atan2(float(tg[k_, 1]), float(tg[k_, 0]))
+                                for jj_ in range(-2, 3):
+                                    q_ = r[k_] + nn[k_] * (jj_ * 0.9)
+                                    A("ligne").add(*ex3d.box(float(q_[0]), float(q_[1]), float(zc_[k_]) + 0.005, ang_, 1.2, 0.22, 0.04, 1.0))
+                                break
+                if rbt and rb_c is not None and 6.0 < rb_r < 70.0 and len(r) >= 12 and id(w) not in _isl_done:
+                    _isl_done.add(id(w))
+                    # ilot central : bordure en beton + herbe (comme un vrai rond-point), plus bordure exterieure
+                    r_in_ = max(rb_r - wd / 2 - 0.1, 2.0)
+                    th_ = np.linspace(0, 2 * np.pi, 49)[:-1]
+                    cs_ = np.stack([np.cos(th_), np.sin(th_)], 1)
+                    z_isl = float(np.mean(zc_)) + 0.16
+                    def ring_pts(rad_, z_):
+                        q_ = rb_c[None, :] + cs_ * rad_
+                        return np.column_stack([q_, np.full(len(q_), z_)])
+                    cur_o, cur_i = ring_pts(r_in_, z_isl), ring_pts(max(r_in_ - 0.7, 1.0), z_isl)
+                    Vc_ = np.vstack([cur_o, cur_i])
+                    nk_ = len(th_)
+                    kk_ = np.arange(nk_)
+                    Fc_ = np.concatenate([np.stack([kk_, (kk_ + 1) % nk_, nk_ + (kk_ + 1) % nk_], 1), np.stack([kk_, nk_ + (kk_ + 1) % nk_, nk_ + kk_], 1)], 0)
+                    A("trottoir").add(Vc_, Vc_[:, :2] / 3.0, Fc_)
+                    isl_ = ring_pts(max(r_in_ - 0.7, 1.0), z_isl + 0.02)
+                    fan("grass", np.array([rb_c[0], rb_c[1], z_isl + 0.04]), isl_, 4.0)
                 minor_lines.append(LineString(r).buffer(wd / 2 + 1.5))
                 minor_tight.append(LineString(r).buffer(wd / 2 + 0.15))
-            run = []
+            run, run_d = [], []
     U_minor = union(minor_lines)
 
     # ------------------------------------------------------------------ maisons

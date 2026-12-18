@@ -362,6 +362,20 @@ def gare_prefix(a, fwd, pbf, osm_pbf_mod, target_xy):
         key = (len(refs), -dd)                               # le rond-point de la gare = celui ou se separent les nationales (RN4 / RN1 / ...)
         if best_rb is None or key > best_rb[0]:
             best_rb = (key, dd, cx, cy, rr)
+    _ov = os.environ.get("GARE_RB_LL", "").strip()
+    if _ov:                                                  # rond-point impose par l'utilisateur (lat,lon) : on prend l'anneau OSM le plus proche
+        try:
+            _la, _lo = [float(v) for v in _ov.replace(";", ",").split(",")[:2]]
+            _ox, _oy = fwd.transform(_lo, _la)
+            cand_ = sorted(rings, key=lambda q: math.hypot(q[1] - _ox, q[2] - _oy))
+            if cand_ and math.hypot(cand_[0][1] - _ox, cand_[0][2] - _oy) < 150:
+                c_ = cand_[0]
+                best_rb = ((9, 0), c_[0], c_[1], c_[2], c_[3])
+            else:
+                best_rb = ((9, 0), 0.0, _ox, _oy, 25.0)
+            print(f"rond-point impose GARE_RB_LL={_ov} -> centre ({best_rb[2]:.0f}, {best_rb[3]:.0f}), rayon {best_rb[4]:.0f} m", flush=True)
+        except Exception as e_:
+            print("GARE_RB_LL invalide :", e_, flush=True)
     if best_rb is not None:
         RB_INFO.update({"xy": (best_rb[2], best_rb[3]), "r": best_rb[4]})
         print(f"rond-point OSM retenu pour la gare : a {best_rb[1]:.0f} m du point de la gare, rayon {best_rb[4]:.0f} m", flush=True)
