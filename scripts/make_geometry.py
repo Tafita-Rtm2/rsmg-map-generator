@@ -806,8 +806,9 @@ def main():
                             ka_, kb_ = find_(11.0), find_(19.0)
                             if ka_ is not None and kb_ is not None and ka_ != kb_:
                                 hb_ = min(1.1, wd * 0.2)
-                                for off_h, zz_, mm_ in ((0.3, 0.14, "trottoir"), (0.0, 0.17, "grass")):
-                                    tri_mesh(mm_, r[ka_] + nn[ka_] * (hb_ + off_h), r[ka_] - nn[ka_] * (hb_ + off_h), r[kb_], float(zc_[ka_]) + zz_)   # ilot triangulaire (separateur) a l'entree
+                                urban_approach = bool(town[int(tree.query(r[ka_])[1])])
+                                for off_h, zz_, mm_ in ((0.3, 0.14, "trottoir"), (0.0, 0.17, "trottoir" if urban_approach else "grass")):
+                                    tri_mesh(mm_, r[ka_] + nn[ka_] * (hb_ + off_h), r[ka_] - nn[ka_] * (hb_ + off_h), r[kb_], float(zc_[ka_]) + zz_)   # ilot triangulaire, mineral en ville
                             kc_, kd_ = find_(23.0), find_(27.0)
                             if kc_ is not None and kd_ is not None and kc_ != kd_:
                                 sgl_ = 1.0 if at_start else -1.0
