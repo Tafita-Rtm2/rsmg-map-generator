@@ -708,11 +708,26 @@ def bois(S, rng=RNG):
 
 
 def trottoir(S, rng=RNG):
-    img = beton(S, (166, 163, 156), rng)
-    d = S // 2
-    img[::d, :, :] *= 0.55
-    img[:, ::d, :] *= 0.55
-    return img
+    """Trottoir urbain : dalles de beton usees, joints, microfissures, poussiere et traces sombres."""
+    img = beton(S, (166, 163, 156), rng, rough=0.85)
+    yy, xx = np.mgrid[0:S, 0:S]
+    # Dalles de 2 m environ, joints creux et legerement irreguliers.
+    warp = 1.5 * noise(S, S, S / 18.0, rng)
+    gx = np.abs(((xx + warp) % (S / 2)) - S / 4)
+    gy = np.abs(((yy + warp) % (S / 2)) - S / 4)
+    joints = (gx < max(1.0, S * 0.003)) | (gy < max(1.0, S * 0.003))
+    img[joints] *= 0.58
+    # Variations par dalle : certaines plus claires, d'autres patinees par les pneus et la pluie.
+    slab = 0.96 + 0.07 * noise(S, S, S / 3.0, rng)
+    img *= slab[..., None]
+    stains = smooth(fbm(S, S, 5, 3, rng=rng), 0.68, 0.86) * 0.22
+    img = lerp(img, np.array([92.0, 88.0, 82.0]), stains)
+    # Fissures fines et eclats sur quelques dalles, sans aspect abandonne.
+    img = polylines(img, crack_paths(max(8, S // 48), S, S, S / 7, rng, wander=0.42, branch=0.55),
+                    (78, 76, 72), max(1, S // 512), 0.48)
+    edge_wear = smooth(fbm(S, S, 12, 3, rng=rng), 0.72, 0.9) * 0.12
+    img = lerp(img, np.array([194.0, 184.0, 164.0]), edge_wear)
+    return shade(img, 0.45 * noise(S, S, S / 12.0, rng), 0.7, ao=0.55, gain=0.7)
 
 
 # ----------------------------------------------------------------------------- orchestration
