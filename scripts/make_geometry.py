@@ -507,8 +507,9 @@ def main():
         active_ = np.asarray(active_, bool)
         if n < 2 or not active_[:-1].any():
             return
-        left_ = P + N * (offset_ - width_ / 2)[:, None]
-        right_ = P + N * (offset_ + width_ / 2)[:, None]
+        lateral_ = np.full(n, float(offset_), dtype=float)
+        left_ = P + N * (lateral_ - width_ / 2)[:, None]
+        right_ = P + N * (lateral_ + width_ / 2)[:, None]
         zmark_ = ROADH + 0.092
         Vmark_ = np.stack([
             np.column_stack([left_, zmark_]),
