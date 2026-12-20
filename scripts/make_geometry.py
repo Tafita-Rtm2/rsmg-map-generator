@@ -840,7 +840,9 @@ def main():
                     Fc_ = np.concatenate([np.stack([kk_, (kk_ + 1) % nk_, nk_ + (kk_ + 1) % nk_], 1), np.stack([kk_, nk_ + (kk_ + 1) % nk_, nk_ + kk_], 1)], 0)
                     A("trottoir").add(Vc_, Vc_[:, :2] / 3.0, Fc_)
                     isl_ = ring_pts(max(r_in_ - 0.7, 1.0), z_isl + 0.02)
-                    fan("grass", np.array([rb_c[0], rb_c[1], z_isl + 0.04]), isl_, 4.0)
+                    urban_roundabout = bool(town[int(tree.query(rb_c)[1])])
+                    fan("trottoir" if urban_roundabout else "grass",
+                        np.array([rb_c[0], rb_c[1], z_isl + 0.04]), isl_, 4.0)
                 minor_lines.append(LineString(r).buffer(wd / 2 + 1.5))
                 minor_tight.append(LineString(r).buffer(wd / 2 + 0.15))
             run, run_d = [], []
