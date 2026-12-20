@@ -500,6 +500,36 @@ def main():
     RF = RF[~np.isin(ri_all_, list(pot.keys()))]            # ces troncons de chaussee sont refaits en maillage fin (cuvettes reelles)
     A("road_main").add(RV, RUV, RF)
 
+    # Marquages routiers de la voie principale : axe discontinu et lignes de rive.
+    # Les bandes sont de vrais rubans 3D tres legerement au-dessus de l'asphalte,
+    # afin de rester visibles dans le format natif RSMG (pas seulement dans Blender).
+    def main_marking(offset_, width_, active_):
+        active_ = np.asarray(active_, bool)
+        if n < 2 or not active_[:-1].any():
+            return
+        left_ = P + N * (offset_ - width_ / 2)[:, None]
+        right_ = P + N * (offset_ + width_ / 2)[:, None]
+        zmark_ = ROADH + 0.092
+        Vmark_ = np.stack([
+            np.column_stack([left_, zmark_]),
+            np.column_stack([right_, zmark_])
+        ], axis=1).reshape(-1, 3)
+        UVmark_ = np.stack([
+            np.tile([0.0, 1.0], (n, 1)),
+            np.repeat((S / 4.0)[:, None], 2, axis=1)
+        ], axis=-1).reshape(-1, 2) * 0.5 + 0.25
+        seg_ = np.flatnonzero(active_[:-1] & active_[1:])
+        Fmark_ = np.concatenate([
+            np.stack([2 * seg_, 2 * seg_ + 2, 2 * seg_ + 3], axis=1),
+            np.stack([2 * seg_, 2 * seg_ + 3, 2 * seg_ + 1], axis=1)
+        ], axis=0)
+        A("ligne").add(Vmark_, UVmark_, Fmark_)
+
+    # Ligne centrale en tirets 3 m / 3 m ; rives continues sur routes principales.
+    main_marking(0.0, 0.14, (S % 12.0) < 6.0)
+    main_marking(-ROAD_HALF + 0.18, 0.12, np.ones(n, bool))
+    main_marking( ROAD_HALF - 0.18, 0.12, np.ones(n, bool))
+
     def road_at(sf_, u_):
         """Point de la chaussee a l'abscisse fractionnaire sf_ (stations) et au decalage lateral u_ : meme surface que le maillage grossier."""
         x_ = np.interp(sf_, sidx_, P[:, 0]) + np.interp(sf_, sidx_, N[:, 0]) * u_
