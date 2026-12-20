@@ -1869,7 +1869,10 @@ def main():
         keepm = shapely.contains_xy(corridor, x, y) & ~inside(U_build, x, y) & ~inside(U_water, x, y)
         dq_, iq_ = tree.query(np.column_stack([x, y]))
         keepm &= dq_ > minoff
-        keepm &= ~((np.asarray(sp) == 5) & town[iq_] & (dq_ < ROAD_HALF + 4.5))      # pas d'herbe sur / contre les trottoirs en beton
+        # En ville dense, supprimer les touffes d'herbe sur toute la zone urbaine proche de la route, pas seulement sur le trottoir.
+        # Les arbres, buissons et rizieres (espece 6) restent geres par leurs propres regles.
+        urban_grass = (np.asarray(sp) == 5) & town[iq_] & (dq_ < 90.0)
+        keepm &= ~urban_grass
         if CARVE["fn"] is not None:
             keepm &= CARVE["fn"](x, y) < 0.05
         if U_minor is not None:
