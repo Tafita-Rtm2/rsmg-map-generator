@@ -688,10 +688,6 @@ def main():
         if hw not in WID or len(w["pts"]) < 2:
             continue
         rbt = t.get("junction") in ("roundabout", "circular") or (len(w["pts"]) >= 6 and tuple(w["pts"][0]) == tuple(w["pts"][-1]) and LineString(w["pts"]).length < 420 and hw not in ("footway", "path", "steps", "pedestrian", "service", "track"))        # rond-point : anneau ferme, dessine large avec la belle texture de route
-        if rbt and road.get("gare_rb"):                                # le rond-point de la gare est celui du modele 3D : pas de doublon
-            cx_, cy_ = np.mean(np.array(w["pts"]), axis=0)
-            if math.hypot(cx_ - road["gare_rb"][0], cy_ - road["gare_rb"][1]) < 70:
-                continue
         big = hw in ("primary", "secondary", "tertiary", "trunk", "motorway", "primary_link", "secondary_link", "tertiary_link", "trunk_link", "motorway_link")
         pts_w = [tuple(q) for q in w["pts"]]
         if not rbt and len(pts_w) >= 3:                                # virages : coupe les coins (Chaikin x2) au lieu de segments droits anguleux
