@@ -668,6 +668,14 @@ def main():
         A(mat_).add(V_, V_[:, :2] / 3.0, F_)
     _bc = np.array([[q_[0].centroid.x, q_[0].centroid.y] for q_ in bways], float).reshape(-1, 2)
     bc_tree = _KD(_bc) if len(_bc) else None
+    _places = [np.array(nd["pt"], float) for nd in osm["nodes"] if nd["tags"].get("place") in ("city", "town", "suburb")]
+
+    def urban_at(q_):
+        """Zone urbaine au point q_ (avant que `town` soit calcule plus bas) : >= 8 batiments OSM a 45 m, ou a moins de 350 m d'une ville / d'un quartier."""
+        q_ = np.asarray(q_, float)
+        if any(np.hypot(*(q_ - pl_)) < 350.0 for pl_ in _places):
+            return True
+        return bool(bc_tree is not None and len(bc_tree.query_ball_point(q_, 45.0)) >= 8)
 
     def mark_strip(r_, nn_, z_, off_, wl_, on_, sd_):
         """Bande blanche (ligne) a decalage off_ (m) du centre ; on_ : echantillons ou elle existe."""
@@ -802,7 +810,7 @@ def main():
                             ka_, kb_ = find_(11.0), find_(19.0)
                             if ka_ is not None and kb_ is not None and ka_ != kb_:
                                 hb_ = min(1.1, wd * 0.2)
-                                urban_approach = bool(town[int(tree.query(r[ka_])[1])])
+                                urban_approach = urban_at(r[ka_])
                                 for off_h, zz_, mm_ in ((0.3, 0.14, "trottoir"), (0.0, 0.17, "trottoir" if urban_approach else "grass")):
                                     tri_mesh(mm_, r[ka_] + nn[ka_] * (hb_ + off_h), r[ka_] - nn[ka_] * (hb_ + off_h), r[kb_], float(zc_[ka_]) + zz_)   # ilot triangulaire, mineral en ville
                             kc_, kd_ = find_(23.0), find_(27.0)
@@ -836,7 +844,7 @@ def main():
                     Fc_ = np.concatenate([np.stack([kk_, (kk_ + 1) % nk_, nk_ + (kk_ + 1) % nk_], 1), np.stack([kk_, nk_ + (kk_ + 1) % nk_, nk_ + kk_], 1)], 0)
                     A("trottoir").add(Vc_, Vc_[:, :2] / 3.0, Fc_)
                     isl_ = ring_pts(max(r_in_ - 0.7, 1.0), z_isl + 0.02)
-                    urban_roundabout = bool(town[int(tree.query(rb_c)[1])])
+                    urban_roundabout = urban_at(rb_c)
                     fan("trottoir" if urban_roundabout else "grass",
                         np.array([rb_c[0], rb_c[1], z_isl + 0.04]), isl_, 4.0)
                 minor_lines.append(LineString(r).buffer(wd / 2 + 1.5))
