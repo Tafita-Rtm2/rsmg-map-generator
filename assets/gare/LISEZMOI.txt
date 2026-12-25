@@ -1,0 +1,2 @@
+Gare routiere Parkazy (Antananarivo, RN4) : modele deja decoupe (546 x 325 m, 18667 triangles, 23 matieres) exporte de l editeur de cartes RSMG.
+part_00.3ds / part_01.3ds + textures matNN.png et gndNN.png. A fusionner dans la carte au km 0 des RN1, RN2 et RN4 (voir la suite du travail).

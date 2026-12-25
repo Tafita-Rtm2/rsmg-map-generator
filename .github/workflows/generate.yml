@@ -80,12 +80,12 @@ on:
         description: "Optionnel : longitude du km 0"
         default: ""
       gare:
-        description: "Gare routiere Parkazy (Antananarivo) generee par code et collee a la route : depart dans la cour de la gare. RN1, RN2 et RN4 partent de ce point"
+        description: "Gare routiere Parkazy (Antananarivo) posee au km 0 : depart dans la cour de la gare. RN1, RN2 et RN4 partent de ce point"
         type: choice
         options: ["oui", "non"]
         default: "oui"
       gare_rot:
-        description: "Mettre 180 pour poser la gare de l'autre cote de la route (0 = automatique)"
+        description: "Rotation supplementaire de la gare en degres (0 = automatique ; 180 si elle tombe du mauvais cote de la route)"
         default: "0"
 
 permissions:
