@@ -181,6 +181,8 @@ def main():
                     data[mat + "#far"] = d2
                     d["f"] = F_[~far_].ravel().tolist()
             print(f"troncon {ti}: collision au sol dans {COLLISION_M:g} m de la route ({nfar} triangles lointains sans collision)", flush=True)
+        if GARE is not None and ti == man["tiles"][0]["index"]:
+            print(f"troncon {ti}: rond-point et jonctions de la gare, {GARE.inject(data, tx - ox, ty - oy)} triangles", flush=True)
         objects, vcount = [], 0          # objets en cours
         cur_parts, cur_v, cur_f = [], 0, 0
         out_objs = []
@@ -229,6 +231,8 @@ def main():
             for lane, order in ((1.75, 1), (-1.75, -1)):
                 ii = idx if order == 1 else idx[::-1]
                 pts = R[ii, :2] + RIGHT[ii] * lane
+                if GARE is not None:
+                    pts = GARE.lane(pts - (ox, oy)) + (ox, oy)
                 z = R[ii, 2] + 0.1
                 VV = np.column_stack([pts[:, 0] - ox, pts[:, 1] - oy, z])
                 k = np.arange(len(VV) - 1)

@@ -25,6 +25,12 @@ SPAWN_DIR = (-1.0, 0.0)        # vers le rond-point (ouest du modele)
 BBOX = (5146.0, 46.0, 5692.0, 371.0)
 PREFIX = "gare_"
 ROAD_HALF = 4.2          # demi-chaussee du generateur
+RB_IN, RB_OUT, RB_CLEAR = 10.0, 20.0, 40.0      # ilot, bord exterieur de l'anneau, zone refaite
+RB_MID = 15.0
+BLEND = 14.0                                  # le terrain rejoint le bord de la gare sur cette distance
+PHOTO = {"gnd06", "gnd09", "gnd11", "mat09", "mat11"}
+OLD_RB = {"gnd05", "mat05", "gnd08", "mat08"}
+OLD_KERB = {"gnd03", "mat03", "gnd07", "mat07"}
 BEND_IN, BEND_OUT = 14.0, 45.0   # pliage total jusqu'a 14 m de l'axe, nul au-dela de 45 m
 # axe de la route du modele, du nord jusqu'au rond-point (releve sur la vue de dessus)
 AXIS_M = [(5427, 371), (5421, 338), (5417, 298), (5416, 271), (5416.7, 211), (5416, 171), (5415, 144), (5413, 111), (5412.5, 79), (5412.5, 46)]
@@ -207,13 +213,14 @@ class Gare:
         # a l'ouest (champ vert + structure ronde) il n'y a que l'Ikopa et la digue.
         for o in self.objs:
             c_ = o["V"][o["F"]].mean(1)
-            o["keep"] = ~((c_[:, 0] < CUT_X) & (c_[:, 1] > CUT_Y))
+            o["keep"] = np.ones(len(c_), bool)          # le cote fleuve est coupe net dans _weld
         allv = np.vstack([o["V"] for o in self.objs])
         near = (np.hypot(allv[:, 0] - self.qm[0], allv[:, 1] - self.qm[1]) < 30) & (allv[:, 2] > 693.0) & (allv[:, 2] < 695.5)
         zA = float(np.median(allv[near, 2])) if near.any() else RB_Z
         self.dz = self.z0 - zA
         self.edge_bottom = None
         self._anchor(R, allv)
+        self._junction(rb)
         self._weld()
 
     # modele -> tuile
@@ -256,6 +263,38 @@ class Gare:
         self.axis, self.delta, self.atree = ax, delta, cKDTree(ax)
         print(f"gare : soudure sur la route, {int(ok.sum())}/{len(ax)} points, ecart corrige max {np.abs(delta[:, :2]).max():.1f} m", flush=True)
 
+    def _junction(self, rb):
+        """Rond-point + routes de la gare generes par code (la route de la carte s'arrete a l'anneau au lieu de le traverser)."""
+        from scipy.spatial import cKDTree
+        rl = _resample(self.route, 1.0)
+        self.road = LineString(rl[:, :2]).buffer(ROAD_HALF, cap_style=2)
+        north = self.warp(np.c_[_resample(np.array(AXIS_M, float), 1.0), np.full(len(_resample(np.array(AXIS_M, float), 1.0)), RB_Z)])
+        hz = np.vstack([rl, north[cKDTree(rl[:, :2]).query(north[:, :2])[0] > 6.0]])
+        self.hz, self.htree = hz, cKDTree(hz[:, :2])
+        empty = Polygon()
+        self.disk = self.rbpoly = self.island = self.shoulder = self.around = empty
+        self.rbc = None
+        if rb is None:
+            return
+        c = self.xy(np.array(RB_M))
+        self.rbc = c
+        centre = shapely.points(c[0], c[1])
+        self.disk = centre.buffer(RB_OUT, 24)
+        self.around = centre.buffer(RB_CLEAR, 24)
+        self.island = centre.buffer(RB_IN, 24)
+        nl = LineString(north[:, :2])
+        arms = [nl.buffer(ROAD_HALF, cap_style=2),
+                self.road.intersection(centre.buffer(RB_OUT + 16))]
+        u = shapely.union_all([self.disk] + arms)
+        u = u.buffer(6).buffer(-6)                                       # entrees evasees et arrondies
+        self.rbpoly = u.difference(self.island).difference(self.road.difference(self.disk))
+        self.shoulder = (nl.buffer(7.8, cap_style=2).difference(u).difference(self.road)
+                         .difference(self.island))
+
+    def height(self, P):
+        _, j = self.htree.query(np.asarray(P, float)[:, :2])
+        return self.hz[j, 2]
+
     def warp(self, V):
         """Modele (N x 3) -> carte. Rigide loin de la route (batiments intacts), plie sur la route de la carte pres d'elle."""
         V = np.asarray(V, float)
@@ -266,7 +305,9 @@ class Gare:
 
     def _weld(self):
         """Deforme le modele, puis decoupe exactement ce qui recouvre la chaussee de la carte (la route du generateur gagne toujours)."""
-        corr = LineString(self.route[:, :2]).buffer(ROAD_HALF, cap_style=2)
+        side_ = shapely.get_coordinates(shapely.segmentize(Polygon([(4300, -300), (CUT_X, -300), (CUT_X, 700), (4300, 700)]), 4.0))
+        west = Polygon(self.warp(np.c_[side_, np.full(len(side_), RB_Z)])[:, :2]).buffer(0)
+        corr = shapely.union_all([self.road, self.rbpoly, self.island, self.shoulder, west])
         shapely.prepare(corr)
         self.parts, ground = [], []
         from scipy.spatial import cKDTree
@@ -281,7 +322,16 @@ class Gare:
             for gi, (mn, idx) in enumerate(o["grp"]):
                 names.append(mn)
                 fm[idx] = gi
-            F, fm = o["F"][o["keep"]], fm[o["keep"]]
+            keep = o["keep"].copy()
+            drop_names = [n_ for n_ in range(len(names)) if names[n_] in PHOTO]     # photos satellite / captures floues
+            keep &= ~np.isin(fm, drop_names)
+            if self.rbc is not None:                                     # anciens bras et ilots du rond-point du modele
+                old = [n_ for n_ in range(len(names)) if names[n_] in OLD_RB]
+                near_ = [n_ for n_ in range(len(names)) if names[n_] in OLD_KERB]
+                cen = self.warp(o["V"][o["F"]].mean(1))
+                far_ = np.hypot(cen[:, 0] - self.rbc[0], cen[:, 1] - self.rbc[1])
+                keep &= ~(np.isin(fm, old) & (far_ < RB_CLEAR + 5)) & ~(np.isin(fm, near_) & (far_ < RB_OUT + 6))
+            F, fm = o["F"][keep], fm[keep]
             if not len(F):
                 continue
             T = np.concatenate([o["V"][F], o["UV"][F]], axis=2)          # M x 3 sommets x (x, y, z, u, v)
@@ -315,6 +365,8 @@ class Gare:
                     newUV.append(puv)
                     newfm += [fm[k]] * len(pf)
                     base += len(pv)
+            cen_ = V[F].mean(1)
+            drop |= shapely.contains_xy(west, cen_[:, 0], cen_[:, 1])          # murs et panneaux du cote fleuve
             F, fm = F[~drop], fm[~drop]
             if newF:
                 V, UV = np.vstack([V] + newV), np.vstack([UV] + newUV)
@@ -339,8 +391,26 @@ class Gare:
         cover = shapely.union_all(shapely.buffer(np.array(ground, dtype=object), 0.15, join_style="mitre"))
         geoms = getattr(cover, "geoms", [cover])
         cover = shapely.union_all([Polygon(g.exterior, [r for r in g.interiors if Polygon(r).area > 4.0]) for g in geoms])   # seuls les tout petits trous sont bouches
-        self.mask_poly = shapely.buffer(cover, -0.12, join_style="mitre").difference(corr)
+        cover = shapely.buffer(cover, -0.12, join_style="mitre")
+        self.fill = self.around.difference(shapely.union_all([cover, corr]))           # aucun vide autour du rond-point
+        hard = self.road.difference(self.disk)
+        self.mask_poly = shapely.union_all([cover, self.rbpoly, self.island, self.shoulder, self.fill]).difference(hard)
         shapely.prepare(self.mask_poly)
+        # bord de la gare (position + hauteur) : le terrain genere viendra s'y accrocher
+        from scipy.spatial import cKDTree
+        flat = []
+        for q in self.parts:
+            t_ = q[1][q[3]]
+            n_ = np.cross(t_[:, 1] - t_[:, 0], t_[:, 2] - t_[:, 0])
+            flat.append(t_[np.abs(n_[:, 2]) > 0.85 * np.linalg.norm(n_, axis=1)].reshape(-1, 3))
+        pts = np.vstack(flat)
+        pts = pts[pts[:, 2] > self.z0 - 9.0]
+        vt = cKDTree(pts[:, :2])
+        edge = shapely.get_coordinates(shapely.segmentize(self.mask_poly.boundary, 2.0))
+        d, j = vt.query(edge)
+        ez = np.array([pts[i_, 2].min() if i_ else h_ for i_, h_ in zip(vt.query_ball_point(edge, 3.0), self.height(edge))])
+        ez = np.clip(ez, self.z0 - 6.0, self.height(edge) + 2.0)
+        self.edge, self.etree = np.c_[edge, ez], cKDTree(edge)
 
     def inside(self, x, y, margin=1.5):
         x = np.asarray(x, float)
@@ -392,6 +462,10 @@ class Gare:
             if newF:
                 V, UV = np.vstack([V] + newV), np.vstack([UV] + newUV)
                 keep = np.vstack([keep] + newF)
+            if mat.split("#")[0] not in ("road_main", "ligne"):
+                dist, j = self.etree.query(V[:, :2] + (dx, dy))
+                w = np.clip((BLEND - dist) / (BLEND - 0.3), 0.0, 1.0)
+                V[:, 2] += (self.edge[j, 2] - V[:, 2]) * w                 # aucun vide entre la gare et le terrain
             zz = tri[ci[full]][:, :, 2]
             if len(zz):
                 self.tmin = float(zz.min()) if self.tmin is None else min(self.tmin, float(zz.min()))
@@ -400,6 +474,93 @@ class Gare:
             d["f"] = keep.astype(int).ravel().tolist()
             n += int(hit.sum())
         return n
+
+    def inject(self, data, dx, dy):
+        """Ajoute rond-point, bordures, bas-cotes et remplissage au troncon (memes matieres que la carte)."""
+        import mapbox_earcut as earcut
+
+        def surface(mat, kind, geom, lift, sx, sy):
+            V, F = [], []
+            if geom.is_empty:
+                return 0
+            x0, y0, x1, y1 = geom.bounds
+            base = 0
+            for x in np.arange(x0, x1, 4.0):
+                for y in np.arange(y0, y1, 4.0):
+                    piece = geom.intersection(shapely.box(x, y, x + 4.0, y + 4.0))
+                    for g in getattr(piece, "geoms", [piece]):
+                        if g.geom_type != "Polygon" or g.area < 0.02:
+                            continue
+                        rings = [np.array(g.exterior.coords)[:-1]] + [np.array(r.coords)[:-1] for r in g.interiors]
+                        P = np.vstack(rings)
+                        tri = earcut.triangulate_float64(P, np.cumsum([len(r) for r in rings]).astype(np.uint32)).reshape(-1, 3).astype(int)
+                        e1, e2 = P[tri[:, 1]] - P[tri[:, 0]], P[tri[:, 2]] - P[tri[:, 0]]
+                        cw = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0] < 0
+                        tri[cw] = tri[cw][:, ::-1]                             # face vers le haut
+                        V.append(P)
+                        F.append(tri + base)
+                        base += len(P)
+            if not V:
+                return 0
+            P, F = np.vstack(V), np.vstack(F)
+            return mesh(mat, kind, np.c_[P, self.height(P) + lift], np.c_[P[:, 0] / sx, P[:, 1] / sy], F)
+
+        def mesh(mat, kind, V, UV, F):
+            V = V - (dx, dy, 0.0)
+            data[f"gare:{mat}:{len(data)}"] = {"kind": kind, "alias": mat, "v": np.round(V, 3).ravel().tolist(),
+                                              "uv": np.round(UV, 4).ravel().tolist(), "f": np.asarray(F, int).ravel().tolist()}
+            return len(F)
+
+        def kerb(mat, ring, h, inward):
+            P = shapely.get_coordinates(shapely.segmentize(ring, 1.5))
+            z = self.height(P)
+            n = len(P)
+            V = np.vstack([np.c_[P, z], np.c_[P, z + h]])
+            s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
+            UV = np.vstack([np.c_[s_ / 2, np.zeros(n)], np.c_[s_ / 2, np.ones(n) * 0.2]])
+            F = []
+            for i in range(n - 1):
+                q = [[i, i + 1, n + i + 1], [i, n + i + 1, n + i]]
+                F += q + [f_[::-1] for f_ in q]                               # visible des deux cotes
+            return mesh(mat, "SOLID", V, UV, F)
+
+        tot = surface("road_main", "GND", self.rbpoly, 0.01, 8.4, 28.0)
+        tot += surface("trottoir", "GND", self.shoulder, 0.02, 3.0, 3.0)
+        tot += surface("grass", "GND", self.fill, -0.02, 4.0, 4.0)
+        bound = self.mask_poly.boundary
+        for line in getattr(bound, "geoms", [bound]):
+            P = shapely.get_coordinates(shapely.segmentize(line, 2.0))
+            n = len(P)
+            top = self.edge[self.etree.query(P)[1], 2]
+            V = np.vstack([np.c_[P, top - 4.0], np.c_[P, top - 0.02]])
+            s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
+            UV = np.vstack([np.c_[s_ / 4, np.zeros(n)], np.c_[s_ / 4, np.ones(n)]])
+            F = []
+            for i in range(n - 1):
+                q = [[i, i + 1, n + i + 1], [i, n + i + 1, n + i]]
+                F += q + [f_[::-1] for f_ in q]
+            tot += mesh("laterite", "SOLID", V, UV, F)
+        if self.rbc is not None:
+            tot += surface("grass", "GND", self.island, 0.25, 4.0, 4.0)
+            tot += kerb("beton", self.island.exterior, 0.25, True)
+            for r_, w_ in ((RB_IN + 0.6, 0.15), (RB_OUT - 0.6, 0.15)):
+                ring = shapely.points(*self.rbc).buffer(r_, 32).exterior
+                line = ring.buffer(w_ / 2)
+                if r_ > RB_IN + 1:                                              # ligne exterieure en pointilles, ouverte aux entrees
+                    line = shapely.union_all([shapely.line_interpolate_point(ring, t_).buffer(0.8) for t_ in np.arange(0, ring.length, 4.0)]).intersection(line)
+                tot += surface("ligne", "DETAIL", line, 0.05, 1.0, 1.0)
+        return tot
+
+    def lane(self, pts):
+        """Trafic : les voies contournent l'ilot au lieu de le traverser."""
+        if self.rbc is None:
+            return pts
+        v = pts - self.rbc
+        d = np.hypot(v[:, 0], v[:, 1])
+        near = d < RB_MID
+        out = pts.copy()
+        out[near] = self.rbc + v[near] / np.maximum(d[near], 0.1)[:, None] * RB_MID
+        return out
 
     def objects(self):
         """-> liste (nom, V, UV, F, fm, mats) pour write3ds, et liste des textures (nom de matiere -> fichier source)."""
