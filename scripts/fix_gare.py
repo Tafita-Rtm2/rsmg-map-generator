@@ -3,10 +3,9 @@
 1. les routes eloignees de la route principale (_nocol_far) retrouvent leur collision, ainsi que le sol autour de la gare ;
 2. les surfaces roulantes de la gare passent en objets _gencol_ground_ (meme nom que la route, qui elle a des collisions) ;
 3. le point de depart est pose dans la cour, au niveau des vehicules gares, cap vers la sortie ;
-4. les textures de la gare (512 px, floues) passent en 2048 px avec du grain rendu par Blender (assets/blender)."""
-import collections, glob, math, os, sys
+4. les textures de la gare (512 px, floues) sont remplacees par les versions 2048 px rendues avec Blender (assets/gare_hd)."""
+import collections, glob, math, os, shutil, sys
 import numpy as np
-from PIL import Image, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -237,35 +236,14 @@ def move_spawn(map_dir, s):
 
 # ---------------------------------------------------------------- textures
 def sharpen_textures(map_dir):
-    bl = os.path.join(HERE, "..", "assets", "blender")
-
-    def grain(name):
-        a = Image.open(os.path.join(bl, name)).convert("L").resize((1024, 1024), Image.LANCZOS)
-        hp = np.asarray(a, float) - np.asarray(a.filter(ImageFilter.GaussianBlur(6)), float)
-        return np.tile(hp / (hp.std() + 1e-6), (2, 2))
-
-    asphalt, grass = grain("road_main.jpg"), grain("grass.jpg")
+    """Remplace les textures de la gare par les versions HD cuites avec Blender (bake_gare_blender.py, assets/gare_hd)."""
     n = 0
     for f in glob.glob(f"{map_dir}/textures/gare_*.png"):
-        base = os.path.basename(f)[5:-4]
-        if base[:3] not in ("gnd", "mat") or base[3:5] not in ("01", "02", "04", "05", "07", "10", "12"):
-            continue
-        im = Image.open(f)
-        if max(im.size) >= 2048:
-            continue
-        alpha = im.getchannel("A").resize((2048, 2048), Image.LANCZOS) if "A" in im.getbands() else None
-        big = im.convert("RGB").resize((2048, 2048), Image.LANCZOS).filter(ImageFilter.UnsharpMask(3, 110, 2))
-        a = np.asarray(big, float)
-        if base[3:5] in ("04", "05", "07"):        # matieres (beton, tole, asphalte, herbe) : grain fin
-            r, g, b = a[..., 0], a[..., 1], a[..., 2]
-            green = (g > r * 1.03) & (g > b * 1.1)
-            h = np.where(green, grass, asphalt)
-            a = a * (1 + 0.085 * np.clip(h, -2.5, 2.5) * (a.sum(2) > 45))[..., None]
-        out = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
-        if alpha is not None:
-            out.putalpha(alpha)
-        out.save(f, optimize=True)
-        n += 1
+        base = os.path.basename(f)[5:-4]                  # gndNN / matNN partagent la meme image
+        src = os.path.join(HERE, "..", "assets", "gare_hd", f"gnd{base[3:]}.png")
+        if base[:3] in ("gnd", "mat") and os.path.exists(src):
+            shutil.copyfile(src, f)
+            n += 1
     return n
 
 
