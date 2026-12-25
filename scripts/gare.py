@@ -199,6 +199,7 @@ class Gare:
         self.f_m = np.array(F_M, float) / math.hypot(*F_M)
         self.s_m = np.array([self.f_m[1], -self.f_m[0]])
         self.Qw = origin - R[0, :2]
+        self.origin, self.arms = R[0, :2].copy(), []
         self.iq = iq
         self.z0 = float(R[iq, 2])
         self.tmin = None                                         # altitude la plus basse du sol genere retire sous la gare
@@ -578,12 +579,13 @@ class Gare:
         if self.rbc is not None:
             tot += surface("grass", "GND", self.island, 0.25, 4.0, 4.0)
             tot += kerb("beton", self.island.exterior, 0.25, True)
-            for r_, w_ in ((RB_IN + 0.6, 0.15), (RB_OUT - 0.6, 0.15)):
-                ring = shapely.points(*self.rbc).buffer(r_, 32).exterior
-                line = ring.buffer(w_ / 2)
-                if r_ > RB_IN + 1:                                              # ligne exterieure en pointilles, ouverte aux entrees
-                    line = shapely.union_all([shapely.line_interpolate_point(ring, t_).buffer(0.8) for t_ in np.arange(0, ring.length, 4.0)]).intersection(line)
-                tot += surface("ligne", "DETAIL", line, 0.05, 1.0, 1.0)
+        if self.rbc is not None:                                 # angles arrondis, ilots, cedez le passage, passages pietons
+            import junctions as jc
+            arms = [(np.array(l_, float) - self.origin, w_) for l_, w_ in self.arms]
+            north = self.warp(np.c_[_resample(np.array(AXIS_M, float), 2.0), np.full(len(_resample(np.array(AXIS_M, float), 2.0)), RB_Z)])
+            arms.append((north[:, :2], 2 * ROAD_HALF))
+            for mat, kind, V, UV, F in jc.roundabout(self.rbc, RB_OUT, RB_IN, arms, lambda Q: self.height(Q) + 0.01):
+                tot += mesh(mat, "GND" if mat == "road_main" else kind, V, UV, F)
         return tot
 
     def lane(self, pts):
