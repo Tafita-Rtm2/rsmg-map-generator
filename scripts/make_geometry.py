@@ -31,7 +31,7 @@ OFFS_POS = [ROAD_HALF, ROAD_HALF + 0.3, SHOULDER, 6.4, 7.8, 9.3, 11, 15, 20, 27,
 # TILE_SCALE (env, defaut 1.0) les multiplie ; 1.6 redonne a peu pres l'ancien rendu.
 _TS = float(os.environ.get("TILE_SCALE", "1.0"))
 TEXM = {k: v * _TS for k, v in {"grass": 4.5, "laterite": 3.5, "rock": 4.5, "forest": 4.0, "paddy": 3.5, "mud": 3.0, "water": 10, "shoulder": 2.4, "falaise": 5.0}.items()}
-KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND", "road_gravel": "GND", "road_beton": "GND", "road_terre": "GND"}
+KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND", "road_gravel": "GND", "road_beton": "GND", "road_terre": "GND", "road_edge": "GND"}
 for _m in TEXM:
     KIND[_m] = "GND"
 KIND.update(cm.KIND_HINT)
@@ -439,12 +439,6 @@ def main():
     cls = np.where((rel_ > 1.5) & (slope > 24) & (offc <= 80), CL, cls)     # talus de deblai : falaise de laterite rouge
     cls = np.where(inside(U_water, cx, cy), WA, cls)
     cls = np.where(offc <= SHOULDER, SH, cls)
-    # largeur d'accotement irreguliere (sable/gravier qui deborde dans l'herbe, differente de chaque cote)
-    side_ = (jj >= jskip).astype(float)
-    ss_ = S[ii]
-    vw = SHOULDER + 0.9 * np.clip(0.5 + 0.55 * np.sin(ss_ * 0.061 + 1.7 + 2.3 * side_) * np.sin(ss_ * 0.017 + side_) + 0.3 * np.sin(ss_ * 0.23 + 4 * side_), 0, 1)
-    cls = np.where((offc <= vw) & (cls != WA) & (cls != CL), SH, cls)
-
     for code, name in CLS.items():
         sel = keep & (cls == code)
         if not sel.any():
@@ -500,6 +494,45 @@ def main():
     ri_all_ = np.concatenate([ri.ravel(), ri.ravel()])
     RF = RF[~np.isin(ri_all_, list(pot.keys()))]            # ces troncons de chaussee sont refaits en maillage fin (cuvettes reelles)
     A("road_main").add(RV, RUV, RF)
+
+    # ---- COTES DE LA ROUTE : bande separee (bord casse, sable, gravier, herbe) qui suit les virages -----------
+    # u = 0 contre l'asphalte, u = 1 dans l'herbe, des deux cotes ; v = distance le long de la route (5,6 m par motif).
+    # La bande est interrompue sur les ponts et a l'embouchure des routes laterales.
+    side_ln = [LineString(w_["pts"]) for w_ in minor if len(w_["pts"]) >= 2
+               and w_["tags"].get("highway", "") not in ("footway", "path", "steps", "cycleway", "pedestrian")]
+    side_ln = [l_ for l_ in side_ln                      # un doublon de la route principale ne coupe pas le bord
+               if (tree.query(np.array([l_.interpolate(f_, normalized=True).coords[0] for f_ in np.linspace(0, 1, 12)]))[0] < 10).mean() <= 0.9]
+    side_tree = shapely.STRtree(side_ln) if side_ln else None
+    eoff = np.array([ROAD_HALF - 0.06, ROAD_HALF + 0.35, SHOULDER, SHOULDER + 0.5])
+    eu = (eoff - eoff[0]) / (eoff[-1] - eoff[0])
+    elim = np.where(np.abs(curv) > 1e-4, 0.8 / np.maximum(np.abs(curv), 1e-4), 1e9)
+    elim = np.maximum(elim, ROAD_HALF + 0.3)             # dans un lacet, le cote interieur ne se replie pas
+    ne_ = len(eoff)
+    for sg_ in (-1.0, 1.0):
+        inner_ = (curv > 0) if sg_ > 0 else (curv <= 0)
+        off_ = np.tile(eoff, (n, 1))
+        off_ = np.where(inner_[:, None], np.minimum(off_, elim[:, None]), off_)
+        EX = P[:, 0:1] + N[:, 0:1] * off_ * sg_
+        EY = P[:, 1:2] + N[:, 1:2] * off_ * sg_
+        EZ = ROADH[:, None] + edge_profile(off_) + 0.018
+        EZ[:, 0] = ROADH + 0.014
+        keep_ = ~br_seg_[:n - 1]
+        if side_tree is not None:
+            mid_ = P + N * (sg_ * (ROAD_HALF + 0.7))
+            hit_ = side_tree.query(shapely.points(mid_), predicate="dwithin", distance=3.8)[0]
+            near_ = np.zeros(n, bool)
+            near_[hit_] = True
+            keep_ = keep_ & ~(near_[:-1] | near_[1:])
+        EV = np.stack([EX, EY, EZ], -1).reshape(-1, 3)
+        EUV = np.stack([np.tile(eu, (n, 1)), np.repeat((S / 5.6)[:, None], ne_, axis=1)], -1).reshape(-1, 2)
+        ei, ej = np.meshgrid(np.arange(n - 1)[keep_], np.arange(ne_ - 1), indexing="ij")
+        a_, b_, c_, d_ = ei * ne_ + ej, (ei + 1) * ne_ + ej, (ei + 1) * ne_ + ej + 1, ei * ne_ + ej + 1
+        EF = np.concatenate([np.stack([a_.ravel(), b_.ravel(), c_.ravel()], 1), np.stack([a_.ravel(), c_.ravel(), d_.ravel()], 1)], 0)
+        if len(EF):
+            x0_, x1_, x2_ = EV[EF[0]]
+            if np.cross(x1_ - x0_, x2_ - x0_)[2] < 0:    # faces toujours tournees vers le haut
+                EF = EF[:, ::-1]
+            A("road_edge").add(EV, EUV, EF)
 
     def road_at(sf_, u_):
         """Point de la chaussee a l'abscisse fractionnaire sf_ (stations) et au decalage lateral u_ : meme surface que le maillage grossier."""
@@ -774,7 +807,7 @@ def main():
                 zz = np.repeat(zc_[:, None], 2, axis=1)
                 sd = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(r, axis=0).T))])
                 Vv = np.stack([L[..., 0], L[..., 1], zz], -1).reshape(-1, 3)
-                UVv = np.stack([np.tile([0.0, 1.0], (len(r), 1)), np.repeat((sd / (4.0 * wd if mat == "road_main" else 5.0))[:, None], 2, axis=1)], -1).reshape(-1, 2)
+                UVv = np.stack([np.tile([0.0, 1.0], (len(r), 1)), np.repeat((sd / (28.0 if mat == "road_main" else 5.0))[:, None], 2, axis=1)], -1).reshape(-1, 2)
                 k = np.arange(len(r) - 1)
                 Fv = np.concatenate([np.stack([2 * k, 2 * k + 2, 2 * k + 3], 1), np.stack([2 * k, 2 * k + 3, 2 * k + 1], 1)], 0)
                 A(mat).add(Vv, UVv, Fv)
