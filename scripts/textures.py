@@ -154,55 +154,22 @@ def roof_tin(name="roof_tin"):
 
 
 def road_main():
-    """Asphalte malgache detaille : granulats, traces de pneus, reprises et micro-fissures.
-    Texture tileable (UV : 7 m x 28 m), sans marquages peints integres."""
-    W, H = 512, 2048
+    W, H = 512, 2048          # 7 m de large, 28 m de long
     pid, ph = ph_fetch(["asphalt_02", "asphalt_01", "asphalt_04"] + ph_pick(["asphalt"], ("wet",)))
     if ph is not None:
-        base = np.tile(np.asarray(ph.resize((W, 512)), float), (4, 1, 1)) * 0.90
+        base = np.tile(np.array(ph.resize((512, 512)), float), (4, 1, 1)) * 0.9
         print(f"[texture] road_main <- Poly Haven {pid}", flush=True)
     else:
-        base = col((62, 63, 66))[None, None, :] * np.ones((H, W, 1))
-        print("[texture] road_main : procedural PBR-style asphalt", flush=True)
+        n = tnoise(2048, 300)[:, :W]
+        base = col((66, 66, 70))[None, None, :] * (0.82 + 0.3 * n[..., None])
+        print("[texture] road_main : procedurale", flush=True)
+    x = np.arange(W)[None, :]
+    y = np.arange(H)[:, None]
+    wear = (0.75 + 0.25 * tnoise(2048, 400)[:, :W])[..., None]
+    img = base * wear   # asphalte seul, sans lignes blanches
+    save_rgb("road_main", img, 85)
 
-    # Granulats a plusieurs echelles : le detail fin reste visible a courte distance.
-    n_large = tnoise(H, 34)[:, :W]
-    n_mid = tnoise(H, 115)[:, :W]
-    n_fine = tnoise(H, 420)[:, :W]
-    n_grain = rng.random((H, W))
-    aggregate = (0.52 * n_large + 0.28 * n_mid + 0.14 * n_fine + 0.06 * n_grain)
-    aggregate = (aggregate - aggregate.mean()) / (aggregate.std() + 1e-6)
-    img = base * (1.0 + 0.105 * aggregate[..., None])
 
-    # Deux bandes de roulement legerement polies, avec variation douce.
-    x = np.linspace(0.0, 1.0, W, endpoint=False)[None, :]
-    y = np.arange(H, dtype=float)[:, None]
-    tire = (np.exp(-((x - 0.31) / 0.075) ** 2) + np.exp(-((x - 0.69) / 0.075) ** 2))
-    tire = np.clip(tire, 0.0, 1.0)
-    long_wear = 0.965 + 0.045 * tnoise(H, 18)[:, :W]
-    img *= (1.0 - 0.075 * tire[..., None]) * long_wear[..., None]
-
-    # Reprises d'enrobe irregulieres, fondues dans la chaussee.
-    patch_noise = tnoise(H, 13)[:, :W]
-    patch_mask = np.clip((patch_noise - 0.61) / 0.12, 0.0, 1.0)
-    patch_edge = np.clip((patch_noise - 0.56) / 0.05, 0.0, 1.0) - patch_mask
-    patch_tone = 0.90 + 0.055 * tnoise(H, 48)[:, :W]
-    img *= (1.0 - 0.10 * patch_mask[..., None]) + 0.02 * patch_edge[..., None]
-    img *= (1.0 - 0.025 * patch_mask[..., None]) + 0.025 * patch_tone[..., None] * patch_mask[..., None]
-
-    # Fissures fines et raccords, tres discrets pour ne pas transformer la route en ruine.
-    crack_field = tnoise(H, 95)[:, :W]
-    crack_detail = tnoise(H, 310)[:, :W]
-    cracks = (crack_field > 0.79) & (crack_detail > 0.57)
-    img[cracks] *= 0.58
-    # Petits eclats clairs de granulats et poussiere en bord de chaussee.
-    dust = (tnoise(H, 150)[:, :W] > 0.83) & (rng.random((H, W)) > 0.45)
-    img[dust] *= 1.12
-    edge = np.minimum(x, 1.0 - x)
-    edge_grime = np.clip((0.16 - edge) / 0.16, 0.0, 1.0)
-    img *= (1.0 - 0.045 * edge_grime[..., None])
-
-    save_rgb("road_main", img, 90)
 def road_minor():
     s = 256
     n = tnoise(s, 40)

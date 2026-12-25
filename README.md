@@ -29,11 +29,6 @@ Le format est decrit dans `manifest.json` (dans l'archive). Donnees (c) OpenStre
 - **Rues pavees** (`road_pave`) : `surface=paving_stones|cobblestone|sett` ou `highway=living_street|pedestrian`.
 - **Taille du zip** : `corridor` (rayon), `tiers` (paliers de textures), `grass` (densite d'herbe), `villages`, `house_detail`.
 
-## Rendu routier (profil ETS)
-- **Asphalte enrichi** : granulats multi-echelles, bandes de roulement, reprises d'enrobe, micro-fissures et poussiere de bord, avec texture raccordable.
-- **Marquages de la route principale** : axe discontinu et lignes de rive exportes comme rubans 3D dans le format natif RSMG.
-- **Virages et ronds-points** : le generateur conserve les courbes OSM lissees, les anneaux de giratoire, les ilots centraux, les elargissements d'approche et les marquages de priorite deja construits par la geometrie.
-
 ## Route, stations et ponts (nouveautes)
 - **Nids-de-poule vraiment creuses** : cuvettes de 7 a 30 cm (moyenne ~17 cm) avec parois raides, fond plat en terre humide, bord d'asphalte casse en relief et contour irregulier ; certains contiennent une flaque. Maillage fin autour de chaque trou (raccord exact avec le reste de la route). Option `pothole_depth` (1 = normal, 1.5 = tres profond, 0 = aucun).
 - **Stations-service** : en plus de celles d'OpenStreetMap, une station est ajoutee automatiquement environ tous les `fuel_km` km (defaut 12, 0 = seulement OSM), sur un terrain plat, loin des maisons, ponts, rivieres et virages. 4 pompes avec bornes de protection, auvent, boutique, atelier, pylone prix.

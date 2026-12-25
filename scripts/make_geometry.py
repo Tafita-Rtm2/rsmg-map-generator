@@ -500,37 +500,6 @@ def main():
     RF = RF[~np.isin(ri_all_, list(pot.keys()))]            # ces troncons de chaussee sont refaits en maillage fin (cuvettes reelles)
     A("road_main").add(RV, RUV, RF)
 
-    # Marquages routiers de la voie principale : axe discontinu et lignes de rive.
-    # Les bandes sont de vrais rubans 3D tres legerement au-dessus de l'asphalte,
-    # afin de rester visibles dans le format natif RSMG (pas seulement dans Blender).
-    def main_marking(offset_, width_, active_):
-        active_ = np.asarray(active_, bool)
-        if n < 2 or not active_[:-1].any():
-            return
-        lateral_ = np.full(n, float(offset_), dtype=float)
-        left_ = P + N * (lateral_ - width_ / 2)[:, None]
-        right_ = P + N * (lateral_ + width_ / 2)[:, None]
-        zmark_ = ROADH + 0.092
-        Vmark_ = np.stack([
-            np.column_stack([left_, zmark_]),
-            np.column_stack([right_, zmark_])
-        ], axis=1).reshape(-1, 3)
-        UVmark_ = np.stack([
-            np.tile([0.0, 1.0], (n, 1)),
-            np.repeat((S / 4.0)[:, None], 2, axis=1)
-        ], axis=-1).reshape(-1, 2) * 0.5 + 0.25
-        seg_ = np.flatnonzero(active_[:-1] & active_[1:])
-        Fmark_ = np.concatenate([
-            np.stack([2 * seg_, 2 * seg_ + 2, 2 * seg_ + 3], axis=1),
-            np.stack([2 * seg_, 2 * seg_ + 3, 2 * seg_ + 1], axis=1)
-        ], axis=0)
-        A("ligne").add(Vmark_, UVmark_, Fmark_)
-
-    # Ligne centrale en tirets 3 m / 3 m ; rives continues sur routes principales.
-    main_marking(0.0, 0.14, (S % 12.0) < 6.0)
-    main_marking(-ROAD_HALF + 0.18, 0.12, np.ones(n, bool))
-    main_marking( ROAD_HALF - 0.18, 0.12, np.ones(n, bool))
-
     def road_at(sf_, u_):
         """Point de la chaussee a l'abscisse fractionnaire sf_ (stations) et au decalage lateral u_ : meme surface que le maillage grossier."""
         x_ = np.interp(sf_, sidx_, P[:, 0]) + np.interp(sf_, sidx_, N[:, 0]) * u_
@@ -806,9 +775,8 @@ def main():
                             ka_, kb_ = find_(11.0), find_(19.0)
                             if ka_ is not None and kb_ is not None and ka_ != kb_:
                                 hb_ = min(1.1, wd * 0.2)
-                                urban_approach = bool(town[int(tree.query(r[ka_])[1])])
-                                for off_h, zz_, mm_ in ((0.3, 0.14, "trottoir"), (0.0, 0.17, "trottoir" if urban_approach else "grass")):
-                                    tri_mesh(mm_, r[ka_] + nn[ka_] * (hb_ + off_h), r[ka_] - nn[ka_] * (hb_ + off_h), r[kb_], float(zc_[ka_]) + zz_)   # ilot triangulaire, mineral en ville
+                                for off_h, zz_, mm_ in ((0.3, 0.14, "trottoir"), (0.0, 0.17, "grass")):
+                                    tri_mesh(mm_, r[ka_] + nn[ka_] * (hb_ + off_h), r[ka_] - nn[ka_] * (hb_ + off_h), r[kb_], float(zc_[ka_]) + zz_)   # ilot triangulaire (separateur) a l'entree
                             kc_, kd_ = find_(23.0), find_(27.0)
                             if kc_ is not None and kd_ is not None and kc_ != kd_:
                                 sgl_ = 1.0 if at_start else -1.0
@@ -840,9 +808,7 @@ def main():
                     Fc_ = np.concatenate([np.stack([kk_, (kk_ + 1) % nk_, nk_ + (kk_ + 1) % nk_], 1), np.stack([kk_, nk_ + (kk_ + 1) % nk_, nk_ + kk_], 1)], 0)
                     A("trottoir").add(Vc_, Vc_[:, :2] / 3.0, Fc_)
                     isl_ = ring_pts(max(r_in_ - 0.7, 1.0), z_isl + 0.02)
-                    urban_roundabout = bool(town[int(tree.query(rb_c)[1])])
-                    fan("trottoir" if urban_roundabout else "grass",
-                        np.array([rb_c[0], rb_c[1], z_isl + 0.04]), isl_, 4.0)
+                    fan("grass", np.array([rb_c[0], rb_c[1], z_isl + 0.04]), isl_, 4.0)
                 minor_lines.append(LineString(r).buffer(wd / 2 + 1.5))
                 minor_tight.append(LineString(r).buffer(wd / 2 + 0.15))
             run, run_d = [], []
@@ -1872,10 +1838,7 @@ def main():
         keepm = shapely.contains_xy(corridor, x, y) & ~inside(U_build, x, y) & ~inside(U_water, x, y)
         dq_, iq_ = tree.query(np.column_stack([x, y]))
         keepm &= dq_ > minoff
-        # En ville dense, supprimer les touffes d'herbe sur toute la zone urbaine proche de la route, pas seulement sur le trottoir.
-        # Les arbres, buissons et rizieres (espece 6) restent geres par leurs propres regles.
-        urban_grass = (np.asarray(sp) == 5) & town[iq_] & (dq_ < 90.0)
-        keepm &= ~urban_grass
+        keepm &= ~((np.asarray(sp) == 5) & town[iq_] & (dq_ < ROAD_HALF + 4.5))      # pas d'herbe sur / contre les trottoirs en beton
         if CARVE["fn"] is not None:
             keepm &= CARVE["fn"](x, y) < 0.05
         if U_minor is not None:
