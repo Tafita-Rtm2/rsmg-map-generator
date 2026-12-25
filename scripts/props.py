@@ -3,7 +3,7 @@
 Principe anti-alourdissement :
   * UNE seule texture pour tout (assets/props/palette.png, atlas indexe 256 couleurs) : chaque modele a sa mini texture (96 a 160 px) ;
   * modeles de 200 a 1000 triangles, geometrie partagee entre les variantes de tenue ;
-  * les personnes n'ont AUCUNE collision ; un vehicule n'a qu'une boite simple, cachee dans la carrosserie (pas de collision par piece) ;
+  * ni les personnes ni les vehicules gares n'ont de collision (une boite de collision s'affichait en cube noir dans le jeu) ;
   * budgets (nombre de PNJ / vehicules) par option `props` : leger / normal / dense.
 Toutes les fonctions renvoient (V, UV, F) dans le repere de la carte (x = est, y = nord, z = altitude), avant du modele = direction `ang`.
 Materiaux : PAL (sans collision) et PAL_COL (alias de PAL, collision pleine) -> meme fichier texture `props_pal.png`."""
@@ -86,25 +86,6 @@ def place(name, x, y, z, ang, scale=1.0, tilt=None):
     X, Y, Z = V[:, 0] * scale, V[:, 1] * scale, V[:, 2] * scale
     W = np.column_stack([x + c * X - s * Y, y + s * X + c * Y, z + Z + (0 if tilt is None else tilt[0] * X + tilt[1] * Y)])
     return W, UV.copy(), F.copy()
-
-
-def col_box(name, x, y, z, ang, tilt=None, inset=0.16):
-    """UNE boite de collision cachee dans la carrosserie (pas de collision par piece)."""
-    L, Wd, H = size(name)[0], size(name)[1], size(name)[2]
-    ha, hb = L / 2 - 0.22, Wd / 2 - inset
-    h0, h1 = 0.30, max(0.8, H * 0.8)
-    u, v = named_uv("noir")
-    c, s = math.cos(ang), math.sin(ang)
-    loc = np.array([[-ha, -hb], [ha, -hb], [ha, hb], [-ha, hb]])
-    V = []
-    for zz in (h0, h1):
-        for a_, b_ in loc:
-            V.append([a_, b_, zz])
-    V = np.array(V)
-    F = np.array([[0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7], [4, 5, 6], [4, 6, 7], [0, 2, 1], [0, 3, 2]])
-    W = np.column_stack([x + c * V[:, 0] - s * V[:, 1], y + s * V[:, 0] + c * V[:, 1],
-                         z + V[:, 2] + (0 if tilt is None else tilt[0] * V[:, 0] + tilt[1] * V[:, 1])])
-    return W, np.tile([u, v], (len(W), 1)), F
 
 
 def ground_tilt(name, x, y, ang, hfun):

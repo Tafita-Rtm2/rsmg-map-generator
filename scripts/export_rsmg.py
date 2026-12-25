@@ -159,6 +159,44 @@ def main():
             ncl = GARE.clip_tile(data, tx - ox, ty - oy)
             if ncl:
                 print(f"troncon {ti}: {ncl} triangles generes retires sous la gare", flush=True)
+        if GARE is not None and ti == man["tiles"][0]["index"]:
+            import fill as _fill
+            import shapely
+            ground, low = [], []
+            for t2 in man["tiles"]:
+                d2_ = data if t2["index"] == ti else json.load(open(f"{W}/tiles/tile_{t2['index']:02d}.json"))
+                off = np.array([t2["origin_xy"][0] - tx, t2["origin_xy"][1] - ty, 0.0])
+                for m_, d_ in d2_.items():
+                    if not d_.get("f"):
+                        continue
+                    T_ = np.array(d_["v"], float).reshape(-1, 3)[np.array(d_["f"], int).reshape(-1, 3)] + off
+                    if d_["kind"] in ("GND", "FAR") or "water" in m_ or m_.startswith("eau"):
+                        ground.append(T_)
+                    elif m_.startswith("mur_"):
+                        low.append(T_[T_[:, :, 2] == T_[:, :, 2].min(1, keepdims=True)])
+            # sols reellement presents dans la gare (modele sans sa jupe, sans les toits) puis rond-point et bas-cotes
+            shift = np.array([tx - ox, ty - oy, 0.0])
+            for _n, V_, _uv, F_, _fm, _names in GARE.parts:
+                T_ = V_[F_]
+                T_ = T_[(T_[:, :, 2].min(1) > GARE.z0 - 9.3) & (T_[:, :, 2].max(1) < GARE.z0 + 3.0)]
+                ground.append(T_ - shift)
+            import mapbox_earcut as _ec
+            for geom in (GARE.rbpoly, GARE.island, GARE.shoulder, GARE.fill):
+                for g_ in getattr(geom, "geoms", [geom]):
+                    if g_.is_empty or g_.geom_type != "Polygon":
+                        continue
+                    rings = [np.array(g_.exterior.coords)[:-1]] + [np.array(r_.coords)[:-1] for r_ in g_.interiors]
+                    P_ = np.vstack(rings)
+                    F_ = _ec.triangulate_float64(P_, np.cumsum([len(r_) for r_ in rings]).astype(np.uint32)).reshape(-1, 3).astype(int)
+                    ground.append(np.c_[P_, GARE.height(P_)][F_] - shift)
+            x0, y0, x1, y1 = np.array(GARE.mask_poly.bounds) - (tx - ox, ty - oy, tx - ox, ty - oy)
+            res = _fill.void_mesh(np.vstack(ground), np.vstack(low) if low else np.zeros((0, 3)),
+                                  (x0 - 400, y0 - 400, x1 + 400, y1 + 400))
+            if res is not None:
+                V_, F_ = res
+                data["grass#vide"] = {"kind": "GND", "alias": "grass", "v": np.round(V_, 3).ravel().tolist(),
+                                      "uv": np.round(V_[:, :2] / 4.0, 4).ravel().tolist(), "f": F_.ravel().tolist()}
+                print(f"troncon {ti}: vides combles autour de la gare, {len(F_)} triangles", flush=True)
         if COLLISION_M > 0:
             from scipy.spatial import cKDTree
             if "_rtree" not in globals():

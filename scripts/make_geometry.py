@@ -617,9 +617,9 @@ def main():
     _cnt = Counter()
     for w_ in minor:
         if w_["tags"].get("highway", "") in WID:
-            for q_ in set((round(float(q[0]), 1), round(float(q[1]), 1)) for q in w_["pts"]):
-                _cnt[q_] += 1
-    _jn = np.array([k for k, v in _cnt.items() if v >= 2], float).reshape(-1, 2)
+            for i_, q in enumerate(w_["pts"]):                       # degre du noeud : un bout de voie = 1 branche, un point interieur = 2
+                _cnt[(round(float(q[0]), 1), round(float(q[1]), 1))] += 1 if i_ in (0, len(w_["pts"]) - 1) else 2
+    _jn = np.array([k for k, v in _cnt.items() if v >= 3], float).reshape(-1, 2)      # 2 = simple suite de la meme route, pas un carrefour
     jn_tree = _KD(_jn) if len(_jn) else None
     _isl_done = set()
 
@@ -670,7 +670,7 @@ def main():
                 Q2 = 0.25 * P_[:-1] + 0.75 * P_[1:]
                 pts_w = [tuple(P_[0])] + [tuple(q) for pr_ in zip(Q1, Q2) for q in pr_] + [tuple(P_[-1])]
         ln = LineString(pts_w)
-        if ln.length < 8:
+        if ln.length < 1.5:                # les tres courts troncons OSM (entre un passage pieton et un carrefour) sont gardes : sinon la route est coupee
             continue
         step_ = 2.0 if (rbt or hw.endswith("_link")) else 3.0
         samp = np.array([ln.interpolate(s).coords[0] for s in np.arange(0, ln.length, step_)] + [ln.coords[-1]])
@@ -719,7 +719,7 @@ def main():
                 # evasement a l'embranchement : la route laterale s'elargit en arrondi vers la route principale (coins arrondis)
                 dj_ = jn_tree.query(r)[0] if jn_tree is not None else np.full(len(r), 1e9)
                 dm_a = np.minimum(dm_a, dj_ + ROAD_HALF)
-                fl_ = np.clip((ROAD_HALF + 10.0 - dm_a) / 10.0, 0.0, 1.0) if (not rbt and hw not in ("footway", "path", "steps", "cycleway")) else np.zeros(len(r))
+                fl_ = np.clip((ROAD_HALF + 10.0 - dm_a) / 10.0, 0.0, 1.0) if (not rbt and hw not in ("footway", "path", "steps", "cycleway") and mat not in ("track", "road_terre")) else np.zeros(len(r))
                 wv_ = wd + 7.0 * fl_ * fl_ * (3 - 2 * fl_)
                 tg = np.gradient(r, axis=0)
                 tg /= np.maximum(np.hypot(tg[:, 0], tg[:, 1]), 1e-9)[:, None]
@@ -729,6 +729,8 @@ def main():
                 # grossier du sol (trous / morceaux manquants) ; meme hauteur des deux bords : plus de dalle penchee.
                 zc_ = np.maximum(terrain_h(r[:, 0], r[:, 1]), np.max(terrain_h(L[..., 0], L[..., 1]), axis=1))
                 zc_ = np.maximum(gaussian_filter1d(zc_, 1.5, mode="nearest"), zc_ - 0.05) + 0.30
+                if mat in ("track", "road_terre"):
+                    zc_ = zc_ - 0.04                              # au croisement, le goudron passe par-dessus la terre
                 zz = np.repeat(zc_[:, None], 2, axis=1)
                 sd = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(r, axis=0).T))])
                 Vv = np.stack([L[..., 0], L[..., 1], zz], -1).reshape(-1, 3)
@@ -1469,7 +1471,7 @@ def main():
         prng = np.random.default_rng(a.seed + 4242)              # flux aleatoire a part : le reste de la carte ne change pas
         pr.save_palette(f"{W}/tex")
         KIND[pr.PAL] = "DECOR"                                   # personnes et carrosseries : visibles, SANS collision
-        KIND[pr.PAL_COL] = "SOLID"                               # boite de collision unique cachee dans chaque vehicule
+        KIND[pr.PAL_COL] = "SOLID"                               # poste de gendarmerie
         km_len = (n * STEP) / 1000.0
         cap_npc, cap_veh = int(LVL * 16 * km_len) + 6, int(LVL * 6 * km_len) + 3
         cnt = {"npc": 0, "veh": 0, "gend": 0, "post": 0}

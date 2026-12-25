@@ -420,11 +420,18 @@ class Gare:
         """Coupe le sol genere exactement au contour de la gare. La chaussee de la carte n'est jamais touchee."""
         mt = shapely.affinity.translate(self.mask_poly, -dx, -dy)
         shapely.prepare(mt)
+        # routes et marquages qui arrivent au rond-point : ils ne sont coupes que par l'anneau et la gare, jamais par le remplissage d'herbe
+        rmt = shapely.affinity.translate(self.mask_poly.difference(self.fill.difference(self.disk)), -dx, -dy)
+        shapely.prepare(rmt)
+        full_mt = mt
         xmin, ymin, xmax, ymax = mt.bounds
         n = 0
         for mat, d in data.items():
             if not isinstance(d, dict) or "f" not in d or "v" not in d:
                 continue
+            base_mat = mat.split("#")[0]
+            is_road = base_mat.startswith("road_") or base_mat in ("track", "ligne")
+            mt = rmt if is_road else full_mt
             V = np.array(d["v"], float).reshape(-1, 3)
             F = np.array(d["f"], int).reshape(-1, 3)
             if not len(F):
@@ -441,12 +448,18 @@ class Gare:
                 if drop.any():
                     d["f"] = F[~drop].ravel().tolist()
                     n += int(drop.sum())
+                if base_mat == "ligne":
+                    d["v"] = np.round(self._level(V, dx, dy, 0.06), 4).ravel().tolist()
                 continue
             UV = np.array(d["uv"], float).reshape(-1, 2)
             xy = tri[ci][:, :, :2]
             polys = shapely.polygons(np.concatenate([xy, xy[:, :1]], axis=1))
             hit = shapely.intersects(mt, polys)
             if not hit.any():
+                if is_road:
+                    d["v"] = np.round(self._level(V, dx, dy, 0.06 if base_mat == "ligne" else 0.02), 4).ravel().tolist()
+                elif base_mat != "trottoir":
+                    d["v"] = np.round(self._under(V, dx, dy), 4).ravel().tolist()
                 continue
             full = shapely.contains(mt, polys)
             drop[ci[hit]] = True
@@ -462,10 +475,14 @@ class Gare:
             if newF:
                 V, UV = np.vstack([V] + newV), np.vstack([UV] + newUV)
                 keep = np.vstack([keep] + newF)
-            if mat.split("#")[0] not in ("road_main", "ligne"):
+            if is_road:
+                V = self._level(V, dx, dy, 0.06 if base_mat == "ligne" else 0.02)
+            else:
                 dist, j = self.etree.query(V[:, :2] + (dx, dy))
                 w = np.clip((BLEND - dist) / (BLEND - 0.3), 0.0, 1.0)
                 V[:, 2] += (self.edge[j, 2] - V[:, 2]) * w                 # aucun vide entre la gare et le terrain
+                if base_mat != "trottoir":
+                    V = self._under(V, dx, dy)
             zz = tri[ci[full]][:, :, 2]
             if len(zz):
                 self.tmin = float(zz.min()) if self.tmin is None else min(self.tmin, float(zz.min()))
@@ -474,6 +491,23 @@ class Gare:
             d["f"] = keep.astype(int).ravel().tolist()
             n += int(hit.sum())
         return n
+
+    def _level(self, V, dx, dy, lift):
+        """Met les routes qui arrivent au rond-point a sa hauteur (plein jusqu'a 40 m du centre, raccord sur 15 m) : ni marche ni trou."""
+        if self.rbc is None or not len(V):
+            return V
+        P = V[:, :2] + (dx, dy)
+        w = np.clip((RB_CLEAR + 15.0 - np.hypot(*(P - self.rbc).T)) / 15.0, 0.0, 1.0)
+        w *= ~shapely.contains_xy(self.road, P[:, 0], P[:, 1])              # la chaussee principale et ses nids-de-poule restent intacts
+        V = V.copy()
+        V[:, 2] += (self.height(P) + lift - V[:, 2]) * w
+        return V
+
+    def _under(self, V, dx, dy):
+        """Le terrain reste SOUS les routes mises a niveau (sinon l'herbe les recouvre)."""
+        low = self._level(V, dx, dy, -0.08)
+        low[:, 2] = np.minimum(V[:, 2], low[:, 2])
+        return low
 
     def inject(self, data, dx, dy):
         """Ajoute rond-point, bordures, bas-cotes et remplissage au troncon (memes matieres que la carte)."""
@@ -528,11 +562,12 @@ class Gare:
         tot += surface("trottoir", "GND", self.shoulder, 0.02, 3.0, 3.0)
         tot += surface("grass", "GND", self.fill, -0.02, 4.0, 4.0)
         bound = self.mask_poly.boundary
+        bottom = self.z0 - 9.4 if self.tmin is None else min(self.z0 - 9.4, self.tmin - 2.0)
         for line in getattr(bound, "geoms", [bound]):
             P = shapely.get_coordinates(shapely.segmentize(line, 2.0))
             n = len(P)
             top = self.edge[self.etree.query(P)[1], 2]
-            V = np.vstack([np.c_[P, top - 4.0], np.c_[P, top - 0.02]])
+            V = np.vstack([np.c_[P, np.full(n, bottom)], np.c_[P, top - 0.02]])
             s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
             UV = np.vstack([np.c_[s_ / 4, np.zeros(n)], np.c_[s_ / 4, np.ones(n)]])
             F = []
@@ -565,31 +600,19 @@ class Gare:
     def objects(self):
         """-> liste (nom, V, UV, F, fm, mats) pour write3ds, et liste des textures (nom de matiere -> fichier source)."""
         out, tex = [], {}
-        # fond de la jupe : 9 m sous la route, ou 2 m sous le sol genere le plus bas retire sous la gare (la plate-forme ne flotte plus au-dessus du relief)
-        bottom = self.z0 - 9.4
-        if self.tmin is not None:
-            bottom = min(bottom, self.tmin - 2.0)
         for name, V, UV, F, fm, mns in self.parts:
-            V, F = V.copy(), F.copy()
-            isk = V[:, 2] <= self.z0 - 9.3
-            V[isk, 2] = bottom
+            # jupe du modele (photo etiree en bandes verticales multicolores) : retiree, le mur en laterite d'inject() la remplace
+            keep = ~(V[F, 2] <= self.z0 - 9.3).any(1)
+            F, fm = F[keep], fm[keep]
+            if not len(F):
+                continue
+            used, inv = np.unique(F.ravel(), return_inverse=True)
+            V, UV, F = V[used], UV[used], inv.reshape(-1, 3)
             if self.mirror:
                 F = F[:, ::-1].copy()
             names = [PREFIX + m for m in mns]
             for m in mns:
                 tex[PREFIX + m] = os.path.join(DIR, m + ".png")
-            # murs de la jupe : la photo y etait etiree en bandes verticales multicolores ; chaque face prend la couleur du bord haut
-            sk = isk[F].any(1)
-            k = int(sk.sum())
-            if k and len(V) + 3 * k < 65000:
-                idx = np.where(sk)[0]
-                Fs = F[idx]
-                top = Fs[np.arange(k), np.argmax(V[Fs, 2], 1)]
-                newV = V[Fs.ravel()]
-                newUV = np.repeat(UV[top], 3, axis=0)
-                F[idx] = len(V) + np.arange(3 * k).reshape(k, 3)
-                V = np.vstack([V, newV])
-                UV = np.vstack([UV, newUV])
             out.append((name, V, UV, F, fm, names))
         try:
             veh = self.vehicles()
@@ -599,10 +622,6 @@ class Gare:
         if veh is not None:
             out.append(("_nocol_gare_vehicules", *veh, [PREFIX + "props_pal"]))
             tex[PREFIX + "props_pal"] = os.path.join(os.path.dirname(DIR), "props", "palette.png")
-            off = np.cumsum([0] + [len(b[0]) for b in self.boxes])
-            bF = np.vstack([b[2] + off[i] for i, b in enumerate(self.boxes)])
-            out.append(("solid_gare_vehicules", np.vstack([b[0] for b in self.boxes]), np.vstack([b[1] for b in self.boxes]),
-                        bF, np.zeros(len(bF), int), [PREFIX + "props_pal"]))
         return out, tex
 
     def vehicles(self, seed=11):
@@ -621,7 +640,6 @@ class Gare:
         from scipy.spatial import cKDTree
         tg, th = cKDTree(ground), cKDTree(high) if len(high) else None
         Vs, Us, Fs = [], [], []
-        self.boxes = []
         n = 0
         for yy in np.arange(176.0, 300.0, 9.0):                       # rangees dans le sens de la route du modele (nord), nez vers le nord
             for xx in np.arange(5468.0, 5664.0, 4.2):
@@ -640,7 +658,6 @@ class Gare:
                 Fs.append(F + sum(len(v) for v in Vs))
                 Vs.append(V)
                 Us.append(UV)
-                self.boxes.append(pr.col_box(nm, float(q[0]), float(q[1]), SPAWN_Z + self.dz, math.atan2(d[1], d[0])))
                 n += 1
         if not Vs:
             return None
