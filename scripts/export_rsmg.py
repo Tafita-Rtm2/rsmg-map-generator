@@ -135,8 +135,8 @@ def main():
                 if not _rb:
                     print("ATTENTION: road.json sans rond-point OSM (ancien cache ?) -> la gare ne sera PAS collee au rond-point. Relance avec un autre km_to.")
                 GARE = _gare.Gare(R, ox, oy, float(os.environ.get("GARE_ROT", "0") or 0), (float(_gxy[0]), float(_gxy[1])), _rb)
-                print(f"gare routiere Parkazy posee {'sur le rond-point OSM' if _rb else 'a cote de la route'} (point {GARE.iq}, cap {math.degrees(math.atan2(GARE.h[0], GARE.h[1])):.0f} deg, "
-                      f"{'miroir' if GARE.mirror else 'sans miroir'}, decalage z {GARE.dz:+.1f} m)", flush=True)
+                print(f"gare routiere Parkazy generee par code (stations {GARE.ia}-{GARE.ib} de la route, {GARE.L:.0f} m, cote {'droit' if GARE.mirror else 'gauche'}, "
+                      f"portails a {GARE.gates[0]:.0f} m et {GARE.gates[1]:.0f} m du debut de l'emprise)", flush=True)
             elif _gare.available():
                 print("gare routiere ignoree : la route ne part pas de la gare (km_from > 0 ou pas de route gare->RN)", flush=True)
         except Exception as _e:  # noqa
@@ -151,6 +151,7 @@ def main():
     traffic_no = 0
     traffic_objs = []          # tous les chemins de trafic : ecrits dans un seul fichier, lu des le depart
     trees_all = []
+    gare_done = False
     for t in man["tiles"]:
         ti = t["index"]
         tx, ty = t["origin_xy"]
@@ -181,6 +182,10 @@ def main():
                     data[mat + "#far"] = d2
                     d["f"] = F_[~far_].ravel().tolist()
             print(f"troncon {ti}: collision au sol dans {COLLISION_M:g} m de la route ({nfar} triangles lointains sans collision)", flush=True)
+        if GARE is not None and not gare_done and GARE.covers_tile(t):
+            ntri = GARE.inject(data, tx - ox, ty - oy)          # la gare : meme chaine que le reste de la carte (collision, textures, paliers)
+            gare_done = True
+            print(f"troncon {ti}: gare routiere {ntri} triangles (sols, murs, batiments) ajoutes", flush=True)
         objects, vcount = [], 0          # objets en cours
         cur_parts, cur_v, cur_f = [], 0, 0
         out_objs = []
@@ -289,12 +294,13 @@ def main():
                 used, inv_ = np.unique(fs.ravel(), return_inverse=True)
                 gsplit.append((f"{nm_}_{s0 // MAX_FACES}", V_[used], UV_[used], inv_.reshape(-1, 3), fm_[s0:s0 + MAX_FACES], ms_))
         gobjs = gsplit
-        with open(f"{tiles_dir}/part_c{gt:02d}_90.3ds", "wb") as f:
-            f.write(write3ds(gmats, gobjs))
-        import shutil
-        for mn, src in gtex.items():
-            shutil.copyfile(src, f"{base}/{name}/textures/{mn}.png")
-        print(f"gare routiere : {sum(len(o[3]) for o in gobjs)} triangles, {len(gtex)} textures", flush=True)
+        if gobjs:                                    # vehicules gares (visuel seul) ; la gare elle-meme est dans les fichiers du troncon
+            with open(f"{tiles_dir}/part_c{gt:02d}_90.3ds", "wb") as f:
+                f.write(write3ds(gmats, gobjs))
+            import shutil
+            for mn, src in gtex.items():
+                shutil.copyfile(src, f"{base}/{name}/textures/{mn}.png")
+            print(f"gare routiere : {sum(len(o[3]) for o in gobjs)} triangles de vehicules, {len(gtex)} texture(s)", flush=True)
 
     # plafonds de vegetation sur toute la carte, puis ecriture par troncon
     flat = [(ti, r) for ti, rows in trees_all for r in rows]
