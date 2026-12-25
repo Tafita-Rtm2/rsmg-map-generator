@@ -345,6 +345,7 @@ def blender_textures():
 
     # chaussee : asphalte SEUL (ni bord, ni ligne, ni trou peint), repete 2 x 6 sur 8,4 m x 28 m
     tile = np.array(Image.open(f"{src}/road_main.jpg").convert("RGB").resize((512, 512), Image.LANCZOS), float)
+    Image.fromarray(np.clip(tile * 0.975, 0, 255).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS).save(f"{OUT}/road_plain.jpg", quality=92)
     W, H = 1024, 3072
     img = np.tile(tile, (6, 2, 1))
     mean = img.mean((0, 1))

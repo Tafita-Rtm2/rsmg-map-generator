@@ -38,3 +38,4 @@ Le format est decrit dans `manifest.json` (dans l'archive). Donnees (c) OpenStre
 - `scripts/bake_textures_blender.py` cree asphalte, cote de route, herbe, terre rouge, gravier et petite route (rendus dans `assets/blender/`).
   Relancer : `blender -b --factory-startup -P scripts/bake_textures_blender.py -- road_main` (sans nom = tout).
 - La chaussee (`route.png`) ne contient que l'asphalte. Les cotes (`bord_route.png`) sont une bande separee qui suit les virages.
+- `scripts/network.py` fusionne toutes les routes OSM en une seule surface (angles arrondis), avec ronds-points, talus, trottoirs, marquages et chemins de trafic.

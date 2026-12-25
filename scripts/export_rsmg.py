@@ -24,7 +24,7 @@ MAX_TREES = 10**9        # arbres (T/P) sur toute la carte
 MAX_UNDER = 10**9       # buissons + herbe sur toute la carte (herbe dense au bord des routes)
 
 KEY = {"grass": "herbe", "laterite": "laterite", "rock": "roche", "forest": "sol_foret", "paddy": "riziere",
-       "mud": "boue", "water": "eau", "shoulder": "bord", "road_main": "route", "road_minor": "route_sec", "road_edge": "bord_route",
+       "mud": "boue", "water": "eau", "shoulder": "bord", "road_main": "route", "road_minor": "route_sec", "road_edge": "bord_route", "road_plain": "route_unie",
        "track": "piste", "wall_white": "mur_blanc", "wall_ochre": "mur_ocre", "wall_pink": "mur_rose",
        "wall_brick": "mur_brique", "wall_green": "mur_vert", "roof_tile": "toit_tuile", "roof_tin": "toit_tole",
        "wall_terre": "mur_terre", "roof_thatch": "toit_chaume", "roof_leaf": "toit_feuille", "roof_tin_red": "toit_tole_rouge", "roof_tin_green": "toit_tole_verte", "roof_tin_blue": "toit_tole_bleue", "wall_blue": "mur_bleu", "wall_yellow": "mur_jaune", "wall_parpaing": "mur_parpaing", "wall_wood": "mur_bois", "wall_bamboo": "mur_bambou", "road_pave": "pave", "roof_tile_grey": "toit_tuile_grise", "roof_tin_rust": "toit_tole_rouillee",
@@ -37,7 +37,7 @@ _G = _tt.TIER_GROUND
 GSIZE = _G.get(QUALITY, _G["medium"])
 TIERS = [t for t in os.environ.get("TEX_TIERS", "").split(",") if t.strip()]
 ROAD_SIZE = _tt.TIER_ROAD.get(QUALITY, (1024, 4096))
-TEXSIZE = {"road_main": ROAD_SIZE, "road_edge": (384, 1536),
+TEXSIZE = {"road_main": ROAD_SIZE, "road_edge": (384, 1536), "road_plain": (1024, 1024),
            "road_minor": (512, 512), "road_pave": (512, 512), "track": (512, 512), "road_gravel": (512, 512), "road_beton": (512, 512), "road_terre": (512, 512), "cable": (16, 16), "ligne": (16, 16), "water_surface": (256, 256), "pole": (512, 512), "beton": (512, 512), "bois": (512, 512), "trottoir": (512, 512)}
 for _k, _v in GSIZE.items():
     TEXSIZE[_k] = (_v, _v)
@@ -266,15 +266,24 @@ def main():
 
         # trafic : une voie par sens (conduite a droite), points tous les 10 m, objets Car1_NNN
         s0, s1 = t["station_from"], t["station_to"]
-        idx = np.arange(s0, min(s1 + 1, n), 2)
+        idx = np.arange(s0, min(s1 + 1, n))
         if len(idx) >= 4:
             for lane, order in ((1.75, 1), (-1.75, -1)):
                 ii = idx if order == 1 else idx[::-1]
-                pts = R[ii, :2] + RIGHT[ii] * lane
+                pts = R[ii, :2] + RIGHT[ii] * lane * 1.2
                 if GARE is not None:
                     pts = GARE.lane(pts - (ox, oy)) + (ox, oy)
                 z = R[ii, 2] + 0.1
                 VV = np.column_stack([pts[:, 0] - ox, pts[:, 1] - oy, z])
+                k = np.arange(len(VV) - 1)
+                FF = np.column_stack([k, k + 1, k + 1])
+                traffic_no += 1
+                first = out_objs[0][5][0] if out_objs else "route"
+                traffic_objs.append((f"Car1_{traffic_no:03d}", VV, None, FF, np.zeros(len(FF), int), [first]))
+
+        if ti == man["tiles"][0]["index"] and os.path.exists(f"{W}/traffic.json"):
+            for path_ in json.load(open(f"{W}/traffic.json")):          # routes secondaires et ronds-points
+                VV = np.array(path_, float) - (ox, oy, 0.0)
                 k = np.arange(len(VV) - 1)
                 FF = np.column_stack([k, k + 1, k + 1])
                 traffic_no += 1

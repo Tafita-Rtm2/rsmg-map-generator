@@ -19,6 +19,7 @@ import houses as hs
 import commerce as cm
 import props as pr
 import junctions as jc
+import network
 from common import transformers, load_json, save_json
 
 STEP = 5.0          # m entre deux stations le long de la route
@@ -31,7 +32,7 @@ OFFS_POS = [ROAD_HALF, ROAD_HALF + 0.3, SHOULDER, 6.4, 7.8, 9.3, 11, 15, 20, 27,
 # TILE_SCALE (env, defaut 1.0) les multiplie ; 1.6 redonne a peu pres l'ancien rendu.
 _TS = float(os.environ.get("TILE_SCALE", "1.0"))
 TEXM = {k: v * _TS for k, v in {"grass": 4.5, "laterite": 3.5, "rock": 4.5, "forest": 4.0, "paddy": 3.5, "mud": 3.0, "water": 10, "shoulder": 2.4, "falaise": 5.0}.items()}
-KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND", "road_gravel": "GND", "road_beton": "GND", "road_terre": "GND", "road_edge": "GND"}
+KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND", "road_gravel": "GND", "road_beton": "GND", "road_terre": "GND", "road_edge": "GND", "road_plain": "GND"}
 for _m in TEXM:
     KIND[_m] = "GND"
 KIND.update(cm.KIND_HINT)
@@ -495,45 +496,6 @@ def main():
     RF = RF[~np.isin(ri_all_, list(pot.keys()))]            # ces troncons de chaussee sont refaits en maillage fin (cuvettes reelles)
     A("road_main").add(RV, RUV, RF)
 
-    # ---- COTES DE LA ROUTE : bande separee (bord casse, sable, gravier, herbe) qui suit les virages -----------
-    # u = 0 contre l'asphalte, u = 1 dans l'herbe, des deux cotes ; v = distance le long de la route (5,6 m par motif).
-    # La bande est interrompue sur les ponts et a l'embouchure des routes laterales.
-    side_ln = [LineString(w_["pts"]) for w_ in minor if len(w_["pts"]) >= 2
-               and w_["tags"].get("highway", "") not in ("footway", "path", "steps", "cycleway", "pedestrian")]
-    side_ln = [l_ for l_ in side_ln                      # un doublon de la route principale ne coupe pas le bord
-               if (tree.query(np.array([l_.interpolate(f_, normalized=True).coords[0] for f_ in np.linspace(0, 1, 12)]))[0] < 10).mean() <= 0.9]
-    side_tree = shapely.STRtree(side_ln) if side_ln else None
-    eoff = np.array([ROAD_HALF - 0.06, ROAD_HALF + 0.35, SHOULDER, SHOULDER + 0.5])
-    eu = (eoff - eoff[0]) / (eoff[-1] - eoff[0])
-    elim = np.where(np.abs(curv) > 1e-4, 0.8 / np.maximum(np.abs(curv), 1e-4), 1e9)
-    elim = np.maximum(elim, ROAD_HALF + 0.3)             # dans un lacet, le cote interieur ne se replie pas
-    ne_ = len(eoff)
-    for sg_ in (-1.0, 1.0):
-        inner_ = (curv > 0) if sg_ > 0 else (curv <= 0)
-        off_ = np.tile(eoff, (n, 1))
-        off_ = np.where(inner_[:, None], np.minimum(off_, elim[:, None]), off_)
-        EX = P[:, 0:1] + N[:, 0:1] * off_ * sg_
-        EY = P[:, 1:2] + N[:, 1:2] * off_ * sg_
-        EZ = ROADH[:, None] + edge_profile(off_) + 0.018
-        EZ[:, 0] = ROADH + 0.014
-        keep_ = ~br_seg_[:n - 1]
-        if side_tree is not None:
-            mid_ = P + N * (sg_ * (ROAD_HALF + 0.7))
-            hit_ = side_tree.query(shapely.points(mid_), predicate="dwithin", distance=3.8)[0]
-            near_ = np.zeros(n, bool)
-            near_[hit_] = True
-            keep_ = keep_ & ~(near_[:-1] | near_[1:])
-        EV = np.stack([EX, EY, EZ], -1).reshape(-1, 3)
-        EUV = np.stack([np.tile(eu, (n, 1)), np.repeat((S / 5.6)[:, None], ne_, axis=1)], -1).reshape(-1, 2)
-        ei, ej = np.meshgrid(np.arange(n - 1)[keep_], np.arange(ne_ - 1), indexing="ij")
-        a_, b_, c_, d_ = ei * ne_ + ej, (ei + 1) * ne_ + ej, (ei + 1) * ne_ + ej + 1, ei * ne_ + ej + 1
-        EF = np.concatenate([np.stack([a_.ravel(), b_.ravel(), c_.ravel()], 1), np.stack([a_.ravel(), c_.ravel(), d_.ravel()], 1)], 0)
-        if len(EF):
-            x0_, x1_, x2_ = EV[EF[0]]
-            if np.cross(x1_ - x0_, x2_ - x0_)[2] < 0:    # faces toujours tournees vers le haut
-                EF = EF[:, ::-1]
-            A("road_edge").add(EV, EUV, EF)
-
     def road_at(sf_, u_):
         """Point de la chaussee a l'abscisse fractionnaire sf_ (stations) et au decalage lateral u_ : meme surface que le maillage grossier."""
         x_ = np.interp(sf_, sidx_, P[:, 0]) + np.interp(sf_, sidx_, N[:, 0]) * u_
@@ -645,6 +607,7 @@ def main():
     UNPAVED = {"unpaved", "dirt", "ground", "gravel", "sand", "earth", "mud", "grass", "compacted", "fine_gravel"}
     PAVES = {"paving_stones", "cobblestone", "sett", "unhewn_cobblestone", "paving_stones:30", "stone", "pavers"}
     minor_lines, minor_tight = [], []
+    segs = []
     # noeuds de jonction : points partages par au moins 2 voies (entrees de ronds-points, carrefours) -> trottoirs interrompus, coins arrondis
     from collections import Counter
     from scipy.spatial import cKDTree as _KD
@@ -748,7 +711,7 @@ def main():
         dmain, _ = tree.query(samp)
         if (dmain < 10).mean() > 0.9:
             continue
-        ok = shapely.contains_xy(corridor, samp[:, 0], samp[:, 1]) & (dmain > ROAD_HALF + 0.2)
+        ok = shapely.contains_xy(corridor, samp[:, 0], samp[:, 1]) & (dmain > 1.0)
         sf_t = t.get("surface", "")
         if hw in ("track", "path"):
             mat = "track"
@@ -804,92 +767,70 @@ def main():
                 zc_ = np.maximum(gaussian_filter1d(zc_, 1.5, mode="nearest"), zc_ - 0.05) + 0.30
                 if mat in ("track", "road_terre"):
                     zc_ = zc_ - 0.04                              # au croisement, le goudron passe par-dessus la terre
-                zz = np.repeat(zc_[:, None], 2, axis=1)
-                sd = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(r, axis=0).T))])
-                Vv = np.stack([L[..., 0], L[..., 1], zz], -1).reshape(-1, 3)
-                UVv = np.stack([np.tile([0.0, 1.0], (len(r), 1)), np.repeat((sd / (28.0 if mat == "road_main" else 5.0))[:, None], 2, axis=1)], -1).reshape(-1, 2)
-                k = np.arange(len(r) - 1)
-                Fv = np.concatenate([np.stack([2 * k, 2 * k + 2, 2 * k + 3], 1), np.stack([2 * k, 2 * k + 3, 2 * k + 1], 1)], 0)
-                A(mat).add(Vv, UVv, Fv)
                 if not rbt and wd >= 4.0 and hw not in ("footway", "path", "steps", "pedestrian", "cycleway"):
                     arm_lines.append((r.tolist(), wd))
-                if big or rbt:                                         # trottoirs des deux cotes (ronds-points, virages, bretelles)
-                    if bc_tree is not None:
-                        in_town = np.array([len(v) >= 6 for v in bc_tree.query_ball_point(r, 60.0)])
-                    else:
-                        in_town = np.zeros(len(r), bool)
-                    keep_sw = dj_ > (6.0 if rbt else 5.5)
-                    if not rbt:
-                        keep_sw = keep_sw & in_town               # trottoir continu autour du rond-point, interrompu seulement a l'embouchure de chaque route
-                    keep_sw = keep_sw & ~near_rb(r)               # pres d'un rond-point : trottoirs courbes de junctions.py
-                    km_ = keep_sw[:-1] & keep_sw[1:]
-                    nf_ = len(r) - 1
-                    Fsw = np.concatenate([Fv[:nf_][km_], Fv[nf_:][km_]], 0)
-                    for sgn_ in (-1.0, 1.0):
-                        e0_ = r + nn * (sgn_ * wv_ / 2)[:, None]
-                        e1_ = r + nn * (sgn_ * (wv_ / 2 + 1.5))[:, None]
-                        Vt = np.stack([np.stack([e0_[:, 0], e0_[:, 1], zc_ + 0.10], -1), np.stack([e1_[:, 0], e1_[:, 1], zc_ + 0.10], -1)], 1).reshape(-1, 3)
-                        UVt = np.stack([np.tile([0.0, 1.0], (len(r), 1)), np.repeat((sd / 6.0)[:, None], 2, axis=1)], -1).reshape(-1, 2)
-                        if len(Fsw):
-                            A("trottoir").add(Vt, UVt, Fsw if sgn_ > 0 else Fsw[:, ::-1])
-                if mat in ("road_main", "road_minor", "road_pave") and hw not in ("footway", "path", "steps", "pedestrian", "cycleway") and wd >= 4.0:
-                    on_j = dj_ > (6.5 if rbt else 5.5)
-                    if (not rbt) and rn_tree is not None:
-                        _dr0 = rn_tree.query(r)[0]
-                        if min(_dr0[0], _dr0[-1]) < 4.0 and abs(_dr0[-1] - _dr0[0]) > 25.0:
-                            on_j = on_j & ~((_dr0 > 9.5) & (_dr0 < 20.5))          # pas de ligne sur l'ilot separateur
-                    if not rbt:
-                        on_j = on_j & ~near_rb(r)
-                    else:
-                        on_j = on_j & False                       # marquage de l'anneau : junctions.py
-                    dash = ((sd % 9.0) < 4.6) & on_j
-                    mark_strip(r, nn, zc_, 0.0, 0.14, dash, sd)                       # ligne axiale discontinue
-                    if big or rbt:                                                    # lignes de rive continues
-                        for sg_ in (-1.0, 1.0):
-                            mark_strip(r, nn, zc_, sg_ * (wv_ / 2 - 0.3), 0.12, on_j, sd)
-                    if not rbt and wd >= 4.5:                                         # passage pieton + ligne d'arret a l'entree de chaque carrefour
-                        for k_ in range(len(r) - 1):
-                            if (dj_[k_] - 9.0) * (dj_[k_ + 1] - 9.0) < 0 and min(dj_[k_], dj_[k_ + 1]) < 9.0 and not near_rb(r[k_:k_ + 1])[0]:
-                                ang_ = math.atan2(float(tg[k_, 1]), float(tg[k_, 0]))
-                                for jj_ in range(-2, 3):
-                                    q_ = r[k_] + nn[k_] * (jj_ * 0.9)
-                                    A("ligne").add(*ex3d.box(float(q_[0]), float(q_[1]), float(zc_[k_]) + 0.005, ang_, 1.2, 0.22, 0.04, 1.0))
-                                break
-                if rbt and rb_c is not None and 6.0 < rb_r < 70.0 and len(r) >= 3 and id(w) not in _isl_done:
-                    _isl_done.update(k_ for k_, v_ in rb_of.items() if np.hypot(*(v_[0] - rb_c)) < 1.0)
-                    _isl_done.add(id(w))
-                    # ilot central : bordure en beton + herbe (comme un vrai rond-point), plus bordure exterieure
-                    r_in_ = max(rb_r - wd / 2 - 0.1, 2.0)
-                    th_ = np.linspace(0, 2 * np.pi, 49)[:-1]
-                    cs_ = np.stack([np.cos(th_), np.sin(th_)], 1)
-                    z_isl = float(np.mean(zc_)) + 0.16
-                    def ring_pts(rad_, z_):
-                        q_ = rb_c[None, :] + cs_ * rad_
-                        return np.column_stack([q_, np.full(len(q_), z_)])
-                    cur_o, cur_i = ring_pts(r_in_, z_isl), ring_pts(max(r_in_ - 0.7, 1.0), z_isl)
-                    Vc_ = np.vstack([cur_o, cur_i])
-                    nk_ = len(th_)
-                    kk_ = np.arange(nk_)
-                    Fc_ = np.concatenate([np.stack([kk_, (kk_ + 1) % nk_, nk_ + (kk_ + 1) % nk_], 1), np.stack([kk_, nk_ + (kk_ + 1) % nk_, nk_ + kk_], 1)], 0)
-                    A("trottoir").add(Vc_, Vc_[:, :2] / 3.0, Fc_)
-                    isl_ = ring_pts(max(r_in_ - 0.7, 1.0), z_isl + 0.02)
-                    fan("grass", np.array([rb_c[0], rb_c[1], z_isl + 0.04]), isl_, 4.0)
+                if not rbt or id(w) not in rb_of:
+                    segs.append({"r": r, "wd": wd, "mat": mat, "z": zc_, "big": big, "rbt": False})
                 minor_lines.append(LineString(r).buffer(wd / 2 + 1.5))
                 minor_tight.append(LineString(r).buffer(wd / 2 + 0.15))
             run, run_d = [], []
     U_minor = union(minor_lines)
 
-    # ------------------------------------------------------------------ finition des ronds-points
-    def _rb_height(c_, ro_):
-        pts_ = np.vstack([np.array(l_, float) for l_, _ in arm_lines])
-        pts_ = pts_[np.hypot(*(pts_ - c_).T) < ro_ + jc.REACH]
-        z_ = float(np.max(terrain_h(pts_[:, 0], pts_[:, 1]))) + 0.30 if len(pts_) else float(terrain_h(c_[0], c_[1])) + 0.3
-        return lambda Q_: np.full(len(Q_), z_)
-    for c_, ro_, ri_ in rbs:
-        for mat_, kind_, V_, UV_, F_ in jc.roundabout(c_, ro_, ri_, arm_lines, _rb_height(c_, ro_)):
+    # ------------------------------------------------------------------ reseau fusionne, ronds-points, trafic
+    def in_town(Q):
+        if bc_tree is None:
+            return np.zeros(len(Q), bool)
+        return np.array([len(v) >= 6 for v in bc_tree.query_ball_point(Q, 60.0)], bool)
+    meshes_, side_poly, traffic_, net_h = network.build(segs, rbs, P, ROADH, ROAD_HALF, terrain_h, in_town)
+    for mat_, kind_, V_, UV_, F_ in meshes_:
+        key_ = mat_ if kind_ == KIND.get(mat_) or mat_ == "ligne" else mat_ + "#" + kind_.lower()
+        KIND[key_] = kind_
+        A(key_).add(V_, UV_, F_)
+    for c_, ro_, ri_ in rbs:                                  # ilots d'entree et peinture des ronds-points
+        for mat_, kind_, V_, UV_, F_ in jc.roundabout(c_, ro_, ri_, arm_lines, net_h, paint_only=True):
             key_ = mat_ if mat_ == "ligne" else mat_ + "#rb"
-            KIND[key_] = "GND" if mat_ == "road_main" else "DETAIL"
+            KIND[key_] = "DETAIL"
             A(key_).add(V_, UV_, F_)
+    with open(f"{W}/traffic.json", "w") as f_:
+        json.dump([np.round(t_, 2).tolist() for t_ in traffic_], f_)
+    print(f"reseau : {len(segs)} troncons fusionnes, {len(traffic_)} chemins de trafic secondaires", flush=True)
+
+    # ---- COTES ET MARQUAGES DE LA ROUTE PRINCIPALE (suivent les virages) ----------------------------------
+    sf_ = np.linspace(0, n - 1, 4 * (n - 1) + 1)              # 1 point tous les 1,25 m
+    ix_ = np.arange(n)
+    Pf = np.c_[np.interp(sf_, ix_, P[:, 0]), np.interp(sf_, ix_, P[:, 1])]
+    Nf = np.c_[np.interp(sf_, ix_, N[:, 0]), np.interp(sf_, ix_, N[:, 1])]
+    Zf, Sf, Cf = np.interp(sf_, ix_, ROADH), np.interp(sf_, ix_, S), np.interp(sf_, ix_, curv)
+    brf = br_seg_[np.minimum(sf_[:-1].astype(int), n - 1)]
+    shapely.prepare(side_poly)
+    elim = np.maximum(np.where(np.abs(Cf) > 1e-4, 0.8 / np.maximum(np.abs(Cf), 1e-4), 1e9), ROAD_HALF + 0.3)
+    for sg_ in (-1.0, 1.0):
+        mouth = Pf + Nf * (sg_ * (ROAD_HALF + 0.35))
+        open_ = shapely.contains_xy(side_poly, mouth[:, 0], mouth[:, 1])
+        for c_, ro_, _ in rbs:
+            open_ |= np.hypot(*(Pf - c_).T) < ro_ + 1.0
+        ok_ = ~(open_[:-1] | open_[1:])
+        inner_ = (Cf > 0) if sg_ > 0 else (Cf <= 0)
+        offs_ = [ROAD_HALF - 0.06, ROAD_HALF + 0.35, SHOULDER, SHOULDER + 0.5]
+        cols_ = []
+        for o_ in offs_:
+            oo_ = np.where(inner_, np.minimum(o_, elim), o_)
+            z_ = Zf + (0.014 if o_ == offs_[0] else edge_profile(oo_) + 0.018)
+            cols_.append((Pf + Nf * (sg_ * oo_)[:, None], z_, (o_ - offs_[0]) / (offs_[-1] - offs_[0])))
+        for (a_, za_, ua_), (b_, zb_, ub_) in zip(cols_[:-1], cols_[1:]):
+            for _, _, V_, UV_, F_ in network.strip("road_edge", a_, b_, za_, zb_, ua_, ub_, Sf / 5.6, ok_ & ~brf):
+                A("road_edge").add(V_, UV_, F_)
+        a_, b_ = Pf + Nf * (sg_ * (ROAD_HALF - 0.42)), Pf + Nf * (sg_ * (ROAD_HALF - 0.29))
+        for _, _, V_, UV_, F_ in network.strip("ligne", a_, b_, Zf + 0.03, Zf + 0.03, 0.3, 0.7, Sf / 4.0, ok_):
+            A("ligne").add(V_, UV_, F_)
+    free_ = np.ones(len(Pf), bool)
+    for c_, ro_, _ in rbs:
+        free_ &= np.hypot(*(Pf - c_).T) > ro_ + 6.0
+    a_, b_ = Pf - Nf * 0.065, Pf + Nf * 0.065
+    for _, _, V_, UV_, F_ in network.strip("ligne", a_, b_, Zf + 0.095, Zf + 0.095, 0.3, 0.7, Sf / 4.0,
+                                           free_[:-1] & ((Sf[:-1] % 9.0) < 3.5)):
+        A("ligne").add(V_, UV_, F_)
+
     if road.get("gare_rb"):                        # celui de la gare est construit a l'export : on lui donne ses branches
         c_ = np.array(road["gare_rb"][:2], float)
         with open(f"{W}/rb_arms.json", "w") as f_:

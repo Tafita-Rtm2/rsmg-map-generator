@@ -11,7 +11,7 @@ FILLET = 9.0        # rayon des angles entre une route et l'anneau (m)
 REACH = 18.0        # longueur traitee sur chaque branche (m)
 
 
-def round_corners(pts, keep=(), radius=20.0):
+def round_corners(pts, keep=(), radius=45.0):
     """Remplace chaque angle d'une polyligne par une courbe reguliere ; les noeuds de carrefour (keep) restent en place."""
     P = np.asarray(pts, float)
     out = [P[0]]
@@ -82,7 +82,7 @@ def _kerb(line, height, lo, hi):
     return out
 
 
-def roundabout(c, r_out, r_in, arms, height):
+def roundabout(c, r_out, r_in, arms, height, paint_only=False):
     """arms : liste de (polyligne N x 2, largeur) passant par ou arrivant a l'anneau de centre c."""
     c = np.asarray(c, float)
     centre = shapely.points(*c)
@@ -124,6 +124,8 @@ def roundabout(c, r_out, r_in, arms, height):
     meshes += _surface("trottoir", walk, height, 0.12, 3.0)
     edge = smooth.exterior if smooth.geom_type == "Polygon" else max(smooth.geoms, key=lambda g: g.area).exterior
     meshes += _kerb(edge.intersection(centre.buffer(r_out + REACH - 2.0, 48)).difference(roads.buffer(0.05)), height, 0.0, 0.16)
+    if paint_only:                                          # la surface, les bords et l'anneau viennent de network.py
+        meshes = []
     paint = []
     for p0, u, wd, _ in legs:
         n = np.array([-u[1], u[0]])                        # gauche en regardant vers l'exterieur = voie ENTRANTE (conduite a droite)
