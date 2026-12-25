@@ -561,6 +561,12 @@ def main():
     pv.save(f"{base}/{name}/preview.png")
     open(f"{base}/{name}.map.txt", "w").write(f"[map]\nbaseDir={name}\nmodelsDir={name}\ntextures=textures\npreview=preview.png\n")
 
+    # gare : collisions des rampes / routes eloignees, depart dans la cour, textures affinees (scripts/fix_gare.py)
+    try:
+        import fix_gare
+        fix_gare.main(f"{base}/{name}")
+    except Exception as e:  # noqa
+        print("retouche de la gare ignoree :", e, flush=True)
     # Index du decor livre AVEC la carte (dossier scenery_idx) : le telephone ne lit plus tous les trees.txt au premier lancement
     # (long chargement du decor, memoire Java saturee). Sans effet bloquant : si la fabrication echoue, le jeu construit l'index lui-meme.
     try:
