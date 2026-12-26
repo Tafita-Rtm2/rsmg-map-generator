@@ -447,8 +447,19 @@ def main():
     rel_ = zc_ - ROADH[qi_].reshape(cx.shape)
     cls = np.where((rel_ > 1.5) & (slope > 24) & (offc <= 80), CL, cls)     # talus de deblai : falaise de laterite rouge
     cls = np.where(inside(U_water, cx, cy), WA, cls)
-    cls = np.where((cls == WA) & (offc < 90.0), MU, cls)     # pres de la route : lit en boue, l'eau lisse est posee dessus
+    ponds_ = None                                            # etangs proches de la route, pris EN ENTIER
+    if U_water is not None:
+        band_ = shapely.LineString(P[:, :2]).buffer(135.0)
+        sel_w = [g_ for g_ in network.parts(U_water) if g_.area < 4e5 and g_.intersects(band_)]
+        if sel_w:
+            ponds_ = shapely.union_all(sel_w)
+            deep_ = ponds_.buffer(-6.0)                      # lit en boue au fond ; au bord : herbe (pas de dents hors berge)
+            wa_ = (cls == WA) & inside(ponds_, cx, cy)
+            cls = np.where(wa_, np.where(inside(deep_, cx, cy), MU, GR), cls)
     cls = np.where(offc <= SHOULDER, SH, cls)
+    if ponds_ is not None:                                   # le fond de l'etang passe sous la surface de l'eau
+        low_ = ponds_.buffer(-1.5)
+        Vall[inside(low_, Vall[:, 0], Vall[:, 1]), 2] -= 0.6
     for code, name in CLS.items():
         sel = keep & (cls == code)
         if not sel.any():
@@ -1904,8 +1915,8 @@ def main():
             A("diguette").add(V_, UV_.reshape(-1, 2), F_)
         print(f"rizieres : {len(Q4)} parcelles ({len(flooded)} en eau), {len(dikes)} diguettes", flush=True)
     # ---- etangs : contour lisse (au lieu des mailles du sol) et berge en terre --------------------------
-    if U_water is not None:
-        pond_ = U_water.intersection(shapely.LineString(P[:, :2]).buffer(PFAR + 40.0))
+    if ponds_ is not None:
+        pond_ = ponds_
         pond_ = pond_.buffer(6.0, 8).buffer(-9.0, 8).buffer(3.0, 8)
         pond_ = pond_.difference(shapely.LineString(P[:, :2]).buffer(SHOULDER + 1.0))
         if U_minor is not None:
