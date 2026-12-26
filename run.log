@@ -1,0 +1,102 @@
+Installing collected packages: urllib3, pyparsing, pillow, numpy, networkx, idna, click, charset_normalizer, certifi, attrs, shapely, scipy, requests, pyproj, mapbox-earcut, cligj, click-plugins, affine, rasterio, osmium
+
+Successfully installed affine-3.0.1 attrs-26.1.0 certifi-2026.11.20 charset_normalizer-3.5.3 click-8.5.1 click-plugins-1.1.1.2 cligj-0.7.2 idna-3.22 mapbox-earcut-2.1.0 networkx-3.6.1 numpy-2.4.6 osmium-4.4.0 pillow-13.0.0 pyparsing-3.3.4 pyproj-3.7.2 rasterio-1.4.4 requests-2.34.2 scipy-1.17.1 shapely-2.2.0 urllib3-2.8.1
+CACHE COMPLET (route + OSM + relief) : 15.0 km, aucun telechargement
+[texlib] grass
+[texlib] shoulder
+[texlib] laterite
+[texlib] falaise
+[texlib] forest
+[texlib] paddy
+[texlib] mud
+[texlib] rock
+[texlib] water
+[texlib] water_surface
+[texlib] road_main
+[texlib] termine
+[texture] Jovena <- assets/jovena.jpg
+[texture] sac de charbon <- assets/sac_charbon.jpg
+[texture] cash point <- assets/cashpoint.jpg
+[textures maisons] briques, enduits, tuiles, toles, portes et fenetres
+[textures commerce] vitrines garnies, station, produits, sacs, personnages
+[photo] ignore : No module named 'photo_tex'
+[texture] sols Blender <- assets/blender
+textures pretes : 95 fichiers
+digues : 4180 m de route en rizieres / zones d'eau
+cours d'eau : 32, ponts : 4
+lacets / branches voisines : 955 m de route, 402 quadrilateres de relief retires
+nids-de-poule : 1692, taches de terre : 72, bandes de terre : 9
+reseau : 513 troncons fusionnes, 124 chemins de trafic secondaires
+ronds-points finis : 4 (+ gare : False)
+batiments OSM : 11766 dans les donnees, 11750 construits (804 rognes au bord d'une route, 4 recules, 16 inexploitables)
+stations-service : 9 (OSM 9, ajoutees 0), abribus : 31
+maisons ajoutees (villages) : 930
+lignes electriques OSM : 1, poteaux ajoutes dans les villages : 133
+lampadaires : 146, passages pietons : 0
+bornes : 14, panneaux : 21, plaques d'entree / pub : 15
+etals : 374, cash points : 7, piles de sacs : 1
+props : 209 passants/clients, 4 gendarmes dans 2 postes, 28 vehicules (plafonds 246 / 93)
+ponts modelises : 0 en treillis, 4 en poutres beton
+surfaces d'eau : 31
+OSM en plus : barrieres 637, rochers 0, structures 3
+rochers : 125, plaques d'egout : 134, marches : 19, ponts : 4
+rizieres : 1539 parcelles (469 en eau), 3856 diguettes
+arbres : 826378
+termine : 8 troncons
+ATTENTION: road.json sans rond-point OSM (ancien cache ?) -> la gare ne sera PAS collee au rond-point. Relance avec un autre km_to.
+gare : soudure sur la route, 31/83 points, ecart corrige max 19.0 m
+gare routiere Parkazy posee a cote de la route (point 0, cap -153 deg, miroir, decalage z +555.1 m)
+troncon 0: 18707 triangles generes retires sous la gare
+troncon 0: vides combles autour de la gare, 39208 triangles
+troncon 0: collision au sol dans 10 m de la route (219535 triangles lointains sans collision)
+troncon 0: rond-point et jonctions de la gare, 14852 triangles
+troncon 0: 1528 triangles retires de la chaussee et des stations
+troncon 0: 10 fichier(s) 3DS, 95811 vegetaux
+troncon 1: collision au sol dans 10 m de la route (90602 triangles lointains sans collision)
+troncon 1: 63 triangles retires de la chaussee et des stations
+troncon 1: 8 fichier(s) 3DS, 105187 vegetaux
+troncon 2: collision au sol dans 10 m de la route (211079 triangles lointains sans collision)
+troncon 2: 561 triangles retires de la chaussee et des stations
+troncon 2: 7 fichier(s) 3DS, 106220 vegetaux
+troncon 3: collision au sol dans 10 m de la route (156215 triangles lointains sans collision)
+troncon 3: 868 triangles retires de la chaussee et des stations
+troncon 3: 6 fichier(s) 3DS, 106002 vegetaux
+troncon 4: collision au sol dans 10 m de la route (99930 triangles lointains sans collision)
+troncon 4: 96 triangles retires de la chaussee et des stations
+troncon 4: 6 fichier(s) 3DS, 102304 vegetaux
+troncon 5: collision au sol dans 10 m de la route (30159 triangles lointains sans collision)
+troncon 5: 91 triangles retires de la chaussee et des stations
+troncon 5: 6 fichier(s) 3DS, 95892 vegetaux
+troncon 6: collision au sol dans 10 m de la route (107846 triangles lointains sans collision)
+troncon 6: 728 triangles retires de la chaussee et des stations
+troncon 6: 6 fichier(s) 3DS, 109720 vegetaux
+troncon 7: collision au sol dans 10 m de la route (60360 triangles lointains sans collision)
+troncon 7: 232 triangles retires de la chaussee et des stations
+troncon 7: 2 fichier(s) 3DS, 102126 vegetaux
+gare routiere : 80 vehicules gares
+gare routiere : 117446 triangles, 15 textures
+part_traffic.3ds | 0 | 0 | 0
+# total : 2459522 triangles de route dans 53 fichiers
+# ATTENTION : 1 fichier(s) sans aucune route reconnue par le jeu : part_c00_90.3ds
+ATTENTION : 1 fichier(s) .3ds sans route reconnue (voir road_check.txt)
+[qualite medium] memoire textures estimee en GPU : 310 Mo  (>250 Mo : lourd pour les petits telephones, utiliser quality=low)
+collisions : {'routes_et_sol_redevenus_solides': 327527, 'rampes_retournees': 5198, 'surfaces_roulantes_gare': 13841}
+vehicules gares redescendus de 0.58 m
+vehicules gares redescendus de 0.58 m
+vehicules gares redescendus de 0.58 m
+vehicules gares redescendus de 0.58 m
+vehicules gares redescendus de 0.58 m
+depart dans la cour : x=153.1 y=-30.1 sol=1246.14 cap=-29, sortie vers la route en 195 m
+textures de la gare affinees : 12
+arbres : tiles/rn1_km0-15/c00/trees.txt
+arbres : tiles/rn1_km0-15/c01/trees.txt
+arbres : tiles/rn1_km0-15/c02/trees.txt
+arbres : tiles/rn1_km0-15/c03/trees.txt
+arbres : tiles/rn1_km0-15/c04/trees.txt
+arbres : tiles/rn1_km0-15/c05/trees.txt
+arbres : tiles/rn1_km0-15/c06/trees.txt
+arbres : tiles/rn1_km0-15/c07/trees.txt
+
+Index fabriqué : 275 zones, 299737 végétaux, 0 bâtiments, 4.3 Mo -> /home/runner/work/rsmg-map-generator/rsmg-map-generator/rsmg_out/RSMG/maps/rn1_km0-15/scenery_idx
+Publie ce dossier `scenery_idx` AVEC la carte (même dossier que trees.txt).
+rn1_km0-15_RSMG.zip 173.53 Mo
