@@ -64,6 +64,14 @@ def fix_collisions(files, centre):
                         res.append(subset(name, o, ~m))
                     continue
             elif name.startswith(("_gencol_gnd", "_gencol_mat")) and any(n.startswith("gare_") for n in names):
+                # rampes du modele tournees a l'envers (sans collision -> les voitures passaient au travers) : retournees
+                nz, zc = normals_z(o), V[F][:, :, 2].mean(1)
+                flip = (nz < -0.6) & (zc > centre[2] - 6.0) & (zc < centre[2] + 8.0) & ((nz > -0.998) | (zc < centre[2] + 1.5))
+                if flip.any():
+                    stats["rampes_retournees"] += int(flip.sum())
+                    F = F.copy()
+                    F[flip] = F[flip][:, ::-1]
+                    o = [name, V, UV, F, fm, names]
                 m = normals_z(o) > 0.6
                 if m.any():
                     stats["surfaces_roulantes_gare"] += int(m.sum())
@@ -130,7 +138,7 @@ def grid(files, centre, R=170):
     return floor, wall, (np.vstack(cars) if cars else None), (x0, y0)
 
 
-def find_spawn(files, centre):
+def find_spawn(files, centre, face=None):
     floor, wall, cars, (x0, y0) = grid(files, centre)
     if cars is None:
         return None
@@ -149,8 +157,8 @@ def find_spawn(files, centre):
         return max((z for z, _ in floor.get(c, []) if z < yard + 12), default=None)
 
     def free(c):
-        for di in range(-7, 8, 2):
-            for dj in range(-7, 8, 2):
+        for di in range(-5, 6, 2):
+            for dj in range(-5, 6, 2):
                 d = (c[0] + di, c[1] + dj)
                 z = top(d)
                 if z is None or abs(z - yard) > 0.7 or any(a < yard + 3 and b > yard + 0.6 for a, b in wall.get(d, [])):
@@ -195,7 +203,7 @@ def find_spawn(files, centre):
             a = p[min(15, len(p) - 1)]
             x, y = c[0] + x0 + 0.5, c[1] + y0 + 0.5
             cap = math.degrees(math.atan2(a[0] - c[0], -(a[1] - c[1])))
-            return x, y, top(c), cap, len(p)
+            return x, y, top(c), cap if face is None else face, len(p)      # regarde le batiment de la gare
         tried += 1
         if tried > 25:
             break
@@ -261,7 +269,7 @@ def main(map_dir):
     centre = np.array([float(sp[0]), -float(sp[2]), float(sp[1])])
     print("collisions :", dict(fix_collisions(files, centre)), flush=True)
     near = [f for f in files if os.path.basename(f).startswith(("part_c00", "part_c01"))]
-    s = find_spawn(near, centre)
+    s = find_spawn(near, centre, float(sp[3]) if len(sp) > 3 else None)
     if s:
         move_spawn(map_dir, s)
         ground_cars(gfile, s[2])

@@ -1676,7 +1676,8 @@ def main():
     KIND["acier_pont"] = KIND["beton_pont"] = "SOLID"
     n_tr = 0
     for i0_, i1_ in bridges:
-        parts_, tr_ = ponts.build(P, ROADH, i0_, i1_, lambda x_, y_: float(terrain_h(x_, y_)), metal=i0_ not in canaux)
+        parts_, tr_ = ponts.build(P, ROADH, i0_, i1_, lambda x_, y_: float(terrain_h(x_, y_)),
+                                 metal=i0_ not in canaux and not bool(in_town(P[(i0_ + i1_) // 2][None, :2])[0]))
         n_tr += tr_
         for mat_, V_, UV_, F_ in parts_:
             A(mat_).add(V_, UV_, F_)

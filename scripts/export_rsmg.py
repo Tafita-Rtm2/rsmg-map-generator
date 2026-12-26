@@ -553,17 +553,10 @@ def main():
     if os.path.exists(f"{W}/props_placements.txt"):
         open(f"{base}/{name}/props_placements.txt", "w").write(open(f"{W}/props_placements.txt").read())
 
-    # apercu : vue du dessus de la route et des arrets
-    pv = Image.new("RGB", (256, 256), (15, 23, 41))
-    dr = ImageDraw.Draw(pv)
-    mn, mx = R[:, :2].min(0), R[:, :2].max(0)
-    sc = 240 / max(mx[0] - mn[0], mx[1] - mn[1], 1)
-    pts = [(8 + (p[0] - mn[0]) * sc, 248 - (p[1] - mn[1]) * sc) for p in R[::4, :2]]
-    dr.line(pts, fill=(236, 190, 110), width=3)
-    for _, i in stops:
-        q = (8 + (R[i, 0] - mn[0]) * sc, 248 - (R[i, 1] - mn[1]) * sc)
-        dr.ellipse([q[0] - 3, q[1] - 3, q[0] + 3, q[1] + 3], fill=(80, 200, 255))
-    pv.save(f"{base}/{name}/preview.png")
+    # apercu : belle image et texte de la destination (scripts/apercu.py)
+    import apercu
+    r_ = json.load(open(f"{W}/road.json"))
+    apercu.make(f"{base}/{name}/preview.png", r_.get("road", "RN"), r_.get("km_from", 0), r_.get("km_to", 0), [s_ for s_, _ in stops])
     open(f"{base}/{name}.map.txt", "w").write(f"[map]\nbaseDir={name}\nmodelsDir={name}\ntextures=textures\npreview=preview.png\n")
 
     # gare : collisions des rampes / routes eloignees, depart dans la cour, textures affinees (scripts/fix_gare.py)

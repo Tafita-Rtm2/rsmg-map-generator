@@ -5,7 +5,7 @@ import numpy as np
 
 ASSET = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "ponts", "ponts.npz")
 MODLEN = 5.0
-LONG_PONT = 24.0            # treillis metallique : riviere et pont assez long ; sinon (canal, pont court) poutres beton
+LONG_PONT = 70.0            # grand treillis : seulement les longs ponts de riviere hors des villes ; sinon tablier avec garde-corps
 _cache = None
 
 
