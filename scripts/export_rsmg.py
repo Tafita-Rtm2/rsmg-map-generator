@@ -225,10 +225,38 @@ def main():
             print(f"troncon {ti}: rond-point et jonctions de la gare, {GARE.inject(data, tx - ox, ty - oy)} triangles", flush=True)
         import declutter as _dc
         import shapely as _sh
+        import shapely.affinity
         pads_ = json.load(open(f"{W}/pads.json")) if os.path.exists(f"{W}/pads.json") else []
         keep_ = _sh.affinity.translate(GARE.island, -(tx - ox), -(ty - oy)) if GARE is not None and GARE.rbc is not None else None
         wc_path = f"{W}/water_cut.json"
         water_cut_ = json.load(open(wc_path)) if os.path.exists(wc_path) else ()
+        if GARE is not None and ti == man["tiles"][0]["index"]:
+            shift_ = (ox, oy)
+            gmask_ = _sh.affinity.translate(GARE.mask_poly, *shift_)
+            # 1. aucune petite route OSM a travers la cour de la gare (l'anneau et ses entrees restent)
+            inner_ = gmask_ if GARE.rbc is None else gmask_.difference(_sh.Point(*(GARE.rbc + shift_)).buffer(45.0))
+            for k_, d_ in data.items():
+                if not k_.startswith("gare:") and (d_.get("alias") or k_.split("#")[0]) == "road_plain" and d_.get("f"):
+                    V_ = np.array(d_["v"], float).reshape(-1, 3)
+                    F_ = np.array(d_["f"], int).reshape(-1, 3)
+                    c_ = V_[F_].mean(1)[:, :2] + (tx, ty)
+                    d_["f"] = F_[~_sh.contains_xy(inner_, c_[:, 0], c_[:, 1])].ravel().tolist()
+            # 2. pres de la gare, le sol n'est decoupe que la ou il reste vraiment de l'eau (sinon : vide)
+            tris_ = [np.array(d_["v"], float).reshape(-1, 3)[np.array(d_["f"], int).reshape(-1, 3), :2] + (tx, ty)
+                     for k_, d_ in data.items()
+                     if (d_.get("alias") or k_.split("#")[0]) in ("water", "water_surface") and d_.get("f")]
+            wet_ = _sh.Polygon()
+            if tris_:
+                t_ = np.vstack(tris_)
+                wet_ = _sh.union_all(_sh.polygons(np.concatenate([t_, t_[:, :1]], 1)), grid_size=0.01)
+            zone_ = gmask_.buffer(80.0)
+            rings_ = []
+            for r_ in water_cut_:
+                p_ = _sh.make_valid(_sh.Polygon(r_))
+                for g_ in (p_.difference(zone_), p_.intersection(zone_).intersection(wet_.buffer(0.3))):
+                    rings_ += [np.array(q_.exterior.coords).tolist() for q_ in _sh.get_parts(g_)
+                               if q_.geom_type == "Polygon" and q_.area > 0.5]
+            water_cut_ = rings_
         ncut_ = _dc.clean(data, (tx, ty), R[:, :2], 4.2, pads_, keep_, water_cut_)
         print(f"troncon {ti}: {ncut_} triangles retires de la chaussee et des stations", flush=True)
         objects, vcount = [], 0          # objets en cours
