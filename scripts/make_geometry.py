@@ -1850,44 +1850,58 @@ def main():
     trees = []
 
     # ------------------------------------------------------------------ rizieres : parcelles irregulieres et diguettes
-    PW, PH, PFAR = 22.0, 16.0, 95.0
+    PW, PH, PFAR, PMAX = 22.0, 16.0, 95.0, 9000
     dikes, flooded = [], []
     if U_farm is not None:
         def corner(i_, j_):                                  # sommets decales : parcelles irregulieres, bords partages
             h_ = np.sin(np.stack([i_ * 12.9898 + j_ * 78.233, i_ * 39.346 + j_ * 11.135], -1)) * 43758.5453
             h_ = h_ - np.floor(h_) - 0.5
             return np.stack([(i_ + 0.5 * (j_ % 3) / 3.0) * PW, j_ * PH], -1) + h_ * (7.0, 5.0)
-        near_ = shapely.LineString(P[:, :2]).buffer(PFAR)
-        x0_, y0_, x1_, y1_ = near_.bounds
-        I_, J_ = np.meshgrid(np.arange(int(x0_ // PW) - 1, int(x1_ // PW) + 2), np.arange(int(y0_ // PH) - 1, int(y1_ // PH) + 2))
-        Q4 = np.stack([corner(I_, J_), corner(I_ + 1, J_), corner(I_ + 1, J_ + 1), corner(I_, J_ + 1)], 2).reshape(-1, 4, 2)
+        # candidates : uniquement les cases dans la bande le long de la route (PAS tout le rectangle englobant : des millions)
+        d_ = np.r_[0, np.cumsum(np.hypot(*np.diff(P[:, :2], axis=0).T))]
+        q_ = np.arange(0, d_[-1], 8.0)
+        Pq_ = np.c_[np.interp(q_, d_, P[:, 0]), np.interp(q_, d_, P[:, 1])]
+        tq_ = np.gradient(Pq_, axis=0)
+        tq_ /= np.maximum(np.hypot(*tq_.T), 1e-9)[:, None]
+        lat_ = np.arange(-PFAR, PFAR + 1.0, 8.0)
+        S_ = (Pq_[:, None, :] + np.c_[-tq_[:, 1], tq_[:, 0]][:, None, :] * lat_[None, :, None]).reshape(-1, 2)
+        IJ_ = np.unique(np.floor(S_ / (PW, PH)).astype(np.int64), axis=0)
+        I_, J_ = IJ_[:, 0], IJ_[:, 1]
+        for U_ in (U_farm, U_build, U_water, U_minor):
+            if U_ is not None:
+                shapely.prepare(U_)
+        Q4 = np.stack([corner(I_, J_), corner(I_ + 1, J_), corner(I_ + 1, J_ + 1), corner(I_, J_ + 1)], -2).reshape(-1, 4, 2)
         C_ = Q4.mean(1)
         ok_ = (tree.query(C_)[0] < PFAR) & inside(U_farm, C_[:, 0], C_[:, 1])
         for k_ in range(4):                                  # parcelle entiere hors route, maisons et eau
             X_ = Q4[:, k_]
             ok_ &= (tree.query(X_)[0] > SHOULDER + 2.5) & ~inside(U_build, X_[:, 0], X_[:, 1]) & ~inside(U_water, X_[:, 0], X_[:, 1])
-        polys_ = shapely.polygons(Q4)
-        for U_ in (U_minor, U_build, U_water):
-            if U_ is not None:
-                ok_ &= ~shapely.intersects(U_, polys_)
         Q4 = Q4[ok_]
-        t_ = np.linspace(0, 1, 5)
+        polys_ = shapely.polygons(Q4)
+        clear_ = np.ones(len(Q4), bool)
+        for U_ in (U_minor, U_build, U_water):
+            if U_ is not None and len(Q4):
+                clear_ &= ~shapely.intersects(U_, polys_)
+        Q4 = Q4[clear_]
+        if len(Q4) > PMAX:                                   # plafond memoire / telephone : les plus proches de la route
+            Q4 = Q4[np.sort(np.argsort(tree.query(Q4.mean(1))[0])[:PMAX])]
+        t_ = np.linspace(0, 1, 4)
         uu_, vv_ = np.meshgrid(t_, t_)
         uu_, vv_ = uu_.ravel()[None, :, None], vv_.ravel()[None, :, None]
         G_ = ((1 - uu_) * (1 - vv_) * Q4[:, None, 0] + uu_ * (1 - vv_) * Q4[:, None, 1]
               + uu_ * vv_ * Q4[:, None, 2] + (1 - uu_) * vv_ * Q4[:, None, 3])
-        Z_ = terrain_h(G_[..., 0].ravel(), G_[..., 1].ravel()).reshape(len(Q4), 25) if len(Q4) else np.zeros((0, 25))
+        Z_ = terrain_h(G_[..., 0].ravel(), G_[..., 1].ravel()).reshape(len(Q4), 16) if len(Q4) else np.zeros((0, 16))
         flat_ = np.ptp(Z_, axis=1) < 1.4 if len(Q4) else np.zeros(0, bool)    # pas de riziere inondee sur une pente
         Q4, G_, Z_ = Q4[flat_], G_[flat_], Z_[flat_]
         state = rng.choice(3, len(Q4), p=[0.45, 0.25, 0.30])                  # 0 riz haut, 1 riz jeune, 2 en eau
-        a_ = (np.arange(4)[None, :] + 5 * np.arange(4)[:, None]).ravel()
-        cell_ = np.concatenate([np.stack([a_, a_ + 1, a_ + 6], 1), np.stack([a_, a_ + 6, a_ + 5], 1)])
+        a_ = (np.arange(3)[None, :] + 4 * np.arange(3)[:, None]).ravel()
+        cell_ = np.concatenate([np.stack([a_, a_ + 1, a_ + 5], 1), np.stack([a_, a_ + 5, a_ + 4], 1)])
         for code_, mat_ in enumerate(("paddy", "paddy_jeune", "paddy_eau")):
             sel_ = np.where(state == code_)[0]
             if not len(sel_):
                 continue
             V_ = np.c_[G_[sel_].reshape(-1, 2), Z_[sel_].ravel() + 0.10]
-            F_ = (cell_[None, :, :] + 25 * np.arange(len(sel_))[:, None, None]).reshape(-1, 3)
+            F_ = (cell_[None, :, :] + 16 * np.arange(len(sel_))[:, None, None]).reshape(-1, 3)
             F_ = orient_faces(V_, F_, np.array([0.0, 0.0, 1.0]))
             KIND[mat_] = "DECOR"
             A(mat_).add(V_, V_[:, :2] / (6.5 if mat_ == "paddy_eau" else 3.6), F_)
@@ -1898,19 +1912,19 @@ def main():
             _, first_ = np.unique(np.round(E_.mean(1), 1), axis=0, return_index=True)
             E_ = E_[first_]
             dikes = list(shapely.linestrings(E_))
-            f_ = np.linspace(0, 1, 6)
+            f_ = np.linspace(0, 1, 4)
             L_ = E_[:, None, 0] + (E_[:, None, 1] - E_[:, None, 0]) * f_[None, :, None]
             d_ = E_[:, 1] - E_[:, 0]
             len_ = np.hypot(*d_.T)
             nn_ = np.c_[-d_[:, 1], d_[:, 0]] / np.maximum(len_, 1e-6)[:, None]
-            base_ = terrain_h(L_[..., 0].ravel(), L_[..., 1].ravel()).reshape(len(E_), 6)
+            base_ = terrain_h(L_[..., 0].ravel(), L_[..., 1].ravel()).reshape(len(E_), 4)
             prof_ = ((-0.55, -0.02), (-0.22, 0.34), (0.22, 0.34), (0.55, -0.02))
             V_ = np.stack([np.concatenate([L_ + nn_[:, None, :] * o_, (base_ + h_)[..., None]], -1) for o_, h_ in prof_], 2)
-            UV_ = np.stack([np.stack([np.full((len(E_), 6), u_), f_[None, :] * len_[:, None] / 2.0], -1) for u_ in (0.0, 0.3, 0.7, 1.0)], 2)
-            b_ = (np.arange(3)[None, :] + 4 * np.arange(5)[:, None]).ravel()
+            UV_ = np.stack([np.stack([np.full((len(E_), 4), u_), f_[None, :] * len_[:, None] / 2.0], -1) for u_ in (0.0, 0.3, 0.7, 1.0)], 2)
+            b_ = (np.arange(3)[None, :] + 4 * np.arange(3)[:, None]).ravel()
             one_ = np.concatenate([np.stack([b_, b_ + 4, b_ + 5], 1), np.stack([b_, b_ + 5, b_ + 1], 1)])
             V_ = V_.reshape(-1, 3)
-            F_ = (one_[None, :, :] + 24 * np.arange(len(E_))[:, None, None]).reshape(-1, 3)
+            F_ = (one_[None, :, :] + 16 * np.arange(len(E_))[:, None, None]).reshape(-1, 3)
             F_ = orient_faces(V_, F_, np.array([0.0, 0.0, 1.0]))
             KIND["diguette"] = "DECOR"
             A("diguette").add(V_, UV_.reshape(-1, 2), F_)
@@ -1922,7 +1936,7 @@ def main():
         pond_ = pond_.difference(shapely.LineString(P[:, :2]).buffer(SHOULDER + 1.0))
         if U_minor is not None:
             pond_ = pond_.difference(U_minor)
-        for _, _, V_, UV_, F_ in network.surface("water", pond_, lambda Q_: terrain_h(Q_[:, 0], Q_[:, 1]), 0.12, 10.0):
+        for _, _, V_, UV_, F_ in network.surface("water", pond_, lambda Q_: terrain_h(Q_[:, 0], Q_[:, 1]), 0.12, 10.0, size=10.0):
             KIND["water"] = "DECOR"
             A("water").add(V_, UV_, F_)
         for g_ in network.parts(pond_):

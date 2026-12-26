@@ -34,9 +34,9 @@ def pieces(g, size=3.0):
             yield from pieces(p.intersection(b), size)
 
 
-def surface(mat, geom, height, lift, scale, kind="GND"):
+def surface(mat, geom, height, lift, scale, kind="GND", size=3.0):
     V, F, base = [], [], 0
-    for g in pieces(geom):
+    for g in pieces(geom, size):
         rings = [np.array(g.exterior.coords)[:-1]] + [np.array(r.coords)[:-1] for r in g.interiors]
         P = np.vstack(rings)
         t = earcut.triangulate_float64(P, np.cumsum([len(r) for r in rings]).astype(np.uint32)).reshape(-1, 3).astype(int)

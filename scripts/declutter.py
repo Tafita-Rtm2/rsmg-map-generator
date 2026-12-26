@@ -94,7 +94,17 @@ def clean(data, origin, main_xy, half, pads=(), keep=None):
     for k in [k for k, d in data.items() if (d.get("alias") or k.split("#")[0]) == "ligne"]:
         del data[k]
     ox, oy = origin
-    road = [shapely.LineString(main_xy - (ox, oy)).buffer(half - 0.06, cap_style=2)]
+    # seulement la partie de la route principale qui traverse ce troncon (sinon 200 km recalcules a chaque troncon)
+    bb = np.array([[np.min(d["v"][0::3]), np.min(d["v"][1::3]), np.max(d["v"][0::3]), np.max(d["v"][1::3])]
+                   for d in data.values() if d.get("v")])
+    xy = main_xy - (ox, oy)
+    near = np.ones(len(xy), bool)
+    if len(bb):
+        near = ((xy[:, 0] > bb[:, 0].min() - 100) & (xy[:, 0] < bb[:, 2].max() + 100)
+                & (xy[:, 1] > bb[:, 1].min() - 100) & (xy[:, 1] < bb[:, 3].max() + 100))
+    idx = np.where(near)[0]
+    road = [shapely.LineString(xy[r]).buffer(half - 0.06, cap_style=2)
+            for r in np.split(idx, np.where(np.diff(idx) > 1)[0] + 1) if len(r) > 1]
     for k, d in data.items():
         base = d.get("alias") or k.split("#")[0]
         if k != "road_main" and base.startswith("road_") and base != "road_edge" and d.get("f"):
