@@ -79,7 +79,8 @@ for name, rise in (("truss_a", True), ("truss_b", False)):
         gusset(name, 0.0, y, H - 0.1)
 for name, a, b in (("truss_start", (0, 0.0), (L, H)), ("truss_end", (0, H), (L, 0.0))):
     deck_truss(name)
-    portal(name, L if name == "truss_start" else 0)
+    if name == "truss_end":            # a l'entree, le portique vient du panneau suivant (sinon 2 poutres superposees = noir)
+        portal(name, 0)
     for s in (-1, 1):
         y = s * YT
         beam(name, S, (a[0], y, a[1]), (b[0], y, b[1]), 0.34, 0.4)   # montant d'extremite incline
