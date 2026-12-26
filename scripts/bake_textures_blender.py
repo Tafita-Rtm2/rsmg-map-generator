@@ -228,14 +228,14 @@ def road_main():
     n1, n2, n3 = periodic(t.w, t.h, 1), periodic(t.w, t.h, 11, 2), periodic(t.w, t.h, 12, 8)
 
     def col(x, y):
-        c = mix((34, 33, 35), (50, 48, 47), n1(x, y))
-        c = mix(c, (30, 29, 30), max(0.0, n2(x, y) - 0.7) * 1.2)
+        c = mix((40, 39, 41), (47, 45, 44), n1(x, y))
+        c = mix(c, (38, 37, 38), max(0.0, n2(x, y) - 0.74) * 0.6)
         return mix(c, (68, 62, 55), max(0.0, n3(x, y) - 0.72) * 1.4)
     t.ground(col, 0.02)
     g = mats("a", ASPH)
-    oil = lambda x, y: 0.75 if n2(x, y) > 0.72 else 1.0
-    t.stones(g, 80000, 0.004, 0.009, flat=(0.3, 0.5), z=-0.001, region=oil)
-    t.stones(g, 9000, 0.009, 0.015, flat=(0.2, 0.35), z=-0.001, region=oil)
+    oil = lambda x, y: 0.95 if n2(x, y) > 0.74 else 1.0
+    t.stones(g, 48000, 0.005, 0.0115, flat=(0.3, 0.5), z=-0.001, region=oil)
+    t.stones(g, 5000, 0.011, 0.017, flat=(0.2, 0.35), z=-0.001, region=oil)
     t.stones(mats("aq", [(170, 164, 150), (140, 126, 108)]), 2200, 0.003, 0.006, flat=(0.3, 0.5), z=0.001)
     cracks(t, 9, 0.9, 0.004, 21)
     t.render("road_main", 1024, 1138, 48)
