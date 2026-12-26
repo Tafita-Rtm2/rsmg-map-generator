@@ -78,7 +78,7 @@ def _kerb(line, height, lo, hi):
         for i in range(n - 1):
             q = [[i, i + 1, n + i + 1], [i, n + i + 1, n + i]]
             F += q + [f[::-1] for f in q]
-        out.append(("beton", "DETAIL", V, np.c_[np.tile(np.arange(n) / 3.0, 2), np.repeat([0.0, 0.2], n)], np.array(F)))
+        out.append(("bordure", "DETAIL", V, np.c_[np.tile(np.arange(n) / 3.0, 2), np.repeat([0.0, 0.2], n)], np.array(F)))
     return out
 
 

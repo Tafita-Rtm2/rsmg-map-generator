@@ -33,7 +33,7 @@ OFFS_POS = [ROAD_HALF, ROAD_HALF + 0.3, SHOULDER, 6.4, 7.8, 9.3, 11, 15, 20, 27,
 # TILE_SCALE (env, defaut 1.0) les multiplie ; 1.6 redonne a peu pres l'ancien rendu.
 _TS = float(os.environ.get("TILE_SCALE", "1.0"))
 TEXM = {k: v * _TS for k, v in {"grass": 4.5, "laterite": 3.5, "rock": 4.5, "forest": 4.0, "paddy": 3.5, "mud": 3.0, "water": 10, "shoulder": 2.4, "falaise": 5.0}.items()}
-KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND", "road_gravel": "GND", "road_beton": "GND", "road_terre": "GND", "road_edge": "GND", "road_plain": "GND", "zebra": "DETAIL"}
+KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND", "road_gravel": "GND", "road_beton": "GND", "road_terre": "GND", "road_edge": "GND", "road_plain": "GND", "zebra": "DETAIL", "bordure": "DETAIL"}
 for _m in TEXM:
     KIND[_m] = "GND"
 KIND.update(cm.KIND_HINT)
@@ -447,6 +447,7 @@ def main():
     rel_ = zc_ - ROADH[qi_].reshape(cx.shape)
     cls = np.where((rel_ > 1.5) & (slope > 24) & (offc <= 80), CL, cls)     # talus de deblai : falaise de laterite rouge
     cls = np.where(inside(U_water, cx, cy), WA, cls)
+    cls = np.where((cls == WA) & (offc < 90.0), MU, cls)     # pres de la route : lit en boue, l'eau lisse est posee dessus
     cls = np.where(offc <= SHOULDER, SH, cls)
     for code, name in CLS.items():
         sel = keep & (cls == code)
@@ -1216,7 +1217,7 @@ def main():
                 else:
                     st_ = np.concatenate([k_, k_])
                     F_ = orient_faces(Vs_, F_, np.column_stack([-sd_ * N[st_, 0], -sd_ * N[st_, 1], np.zeros(len(st_))]))
-                A("trottoir").add(Vs_, UVs_, F_)
+                A("trottoir" if want_top else "bordure").add(Vs_, UVs_, F_)
 
     # poteaux electriques : lignes OSM (power=line/minor_line) + poteaux le long des villages sans ligne connue
     osm_poles = []
@@ -1836,6 +1837,99 @@ def main():
 
     trees = []
 
+    # ------------------------------------------------------------------ rizieres : parcelles irregulieres et diguettes
+    PW, PH, PFAR = 22.0, 16.0, 95.0
+    dikes, flooded = [], []
+    if U_farm is not None:
+        def corner(i_, j_):                                  # sommets decales : parcelles irregulieres, bords partages
+            h_ = np.sin(np.stack([i_ * 12.9898 + j_ * 78.233, i_ * 39.346 + j_ * 11.135], -1)) * 43758.5453
+            h_ = h_ - np.floor(h_) - 0.5
+            return np.stack([(i_ + 0.5 * (j_ % 3) / 3.0) * PW, j_ * PH], -1) + h_ * (7.0, 5.0)
+        near_ = shapely.LineString(P[:, :2]).buffer(PFAR)
+        x0_, y0_, x1_, y1_ = near_.bounds
+        I_, J_ = np.meshgrid(np.arange(int(x0_ // PW) - 1, int(x1_ // PW) + 2), np.arange(int(y0_ // PH) - 1, int(y1_ // PH) + 2))
+        Q4 = np.stack([corner(I_, J_), corner(I_ + 1, J_), corner(I_ + 1, J_ + 1), corner(I_, J_ + 1)], 2).reshape(-1, 4, 2)
+        C_ = Q4.mean(1)
+        ok_ = (tree.query(C_)[0] < PFAR) & inside(U_farm, C_[:, 0], C_[:, 1])
+        for k_ in range(4):                                  # parcelle entiere hors route, maisons et eau
+            X_ = Q4[:, k_]
+            ok_ &= (tree.query(X_)[0] > SHOULDER + 2.5) & ~inside(U_build, X_[:, 0], X_[:, 1]) & ~inside(U_water, X_[:, 0], X_[:, 1])
+        polys_ = shapely.polygons(Q4)
+        for U_ in (U_minor, U_build, U_water):
+            if U_ is not None:
+                ok_ &= ~shapely.intersects(U_, polys_)
+        Q4 = Q4[ok_]
+        t_ = np.linspace(0, 1, 5)
+        uu_, vv_ = np.meshgrid(t_, t_)
+        uu_, vv_ = uu_.ravel()[None, :, None], vv_.ravel()[None, :, None]
+        G_ = ((1 - uu_) * (1 - vv_) * Q4[:, None, 0] + uu_ * (1 - vv_) * Q4[:, None, 1]
+              + uu_ * vv_ * Q4[:, None, 2] + (1 - uu_) * vv_ * Q4[:, None, 3])
+        Z_ = terrain_h(G_[..., 0].ravel(), G_[..., 1].ravel()).reshape(len(Q4), 25) if len(Q4) else np.zeros((0, 25))
+        flat_ = np.ptp(Z_, axis=1) < 1.4 if len(Q4) else np.zeros(0, bool)    # pas de riziere inondee sur une pente
+        Q4, G_, Z_ = Q4[flat_], G_[flat_], Z_[flat_]
+        state = rng.choice(3, len(Q4), p=[0.45, 0.25, 0.30])                  # 0 riz haut, 1 riz jeune, 2 en eau
+        a_ = (np.arange(4)[None, :] + 5 * np.arange(4)[:, None]).ravel()
+        cell_ = np.concatenate([np.stack([a_, a_ + 1, a_ + 6], 1), np.stack([a_, a_ + 6, a_ + 5], 1)])
+        for code_, mat_ in enumerate(("paddy", "paddy_jeune", "paddy_eau")):
+            sel_ = np.where(state == code_)[0]
+            if not len(sel_):
+                continue
+            V_ = np.c_[G_[sel_].reshape(-1, 2), Z_[sel_].ravel() + 0.10]
+            F_ = (cell_[None, :, :] + 25 * np.arange(len(sel_))[:, None, None]).reshape(-1, 3)
+            F_ = orient_faces(V_, F_, np.array([0.0, 0.0, 1.0]))
+            KIND[mat_] = "DECOR"
+            A(mat_).add(V_, V_[:, :2] / (6.5 if mat_ == "paddy_eau" else 3.6), F_)
+        flooded = [shapely.Polygon(q_) for q_ in Q4[state == 2]]
+        # diguettes : une levee de terre sur chaque bord de parcelle (une seule fois par bord partage)
+        E_ = np.concatenate([Q4[:, [k_, (k_ + 1) % 4]] for k_ in range(4)]) if len(Q4) else np.zeros((0, 2, 2))
+        if len(E_):
+            _, first_ = np.unique(np.round(E_.mean(1), 1), axis=0, return_index=True)
+            E_ = E_[first_]
+            dikes = list(shapely.linestrings(E_))
+            f_ = np.linspace(0, 1, 6)
+            L_ = E_[:, None, 0] + (E_[:, None, 1] - E_[:, None, 0]) * f_[None, :, None]
+            d_ = E_[:, 1] - E_[:, 0]
+            len_ = np.hypot(*d_.T)
+            nn_ = np.c_[-d_[:, 1], d_[:, 0]] / np.maximum(len_, 1e-6)[:, None]
+            base_ = terrain_h(L_[..., 0].ravel(), L_[..., 1].ravel()).reshape(len(E_), 6)
+            prof_ = ((-0.55, -0.02), (-0.22, 0.34), (0.22, 0.34), (0.55, -0.02))
+            V_ = np.stack([np.concatenate([L_ + nn_[:, None, :] * o_, (base_ + h_)[..., None]], -1) for o_, h_ in prof_], 2)
+            UV_ = np.stack([np.stack([np.full((len(E_), 6), u_), f_[None, :] * len_[:, None] / 2.0], -1) for u_ in (0.0, 0.3, 0.7, 1.0)], 2)
+            b_ = (np.arange(3)[None, :] + 4 * np.arange(5)[:, None]).ravel()
+            one_ = np.concatenate([np.stack([b_, b_ + 4, b_ + 5], 1), np.stack([b_, b_ + 5, b_ + 1], 1)])
+            V_ = V_.reshape(-1, 3)
+            F_ = (one_[None, :, :] + 24 * np.arange(len(E_))[:, None, None]).reshape(-1, 3)
+            F_ = orient_faces(V_, F_, np.array([0.0, 0.0, 1.0]))
+            KIND["diguette"] = "DECOR"
+            A("diguette").add(V_, UV_.reshape(-1, 2), F_)
+        print(f"rizieres : {len(Q4)} parcelles ({len(flooded)} en eau), {len(dikes)} diguettes", flush=True)
+    # ---- etangs : contour lisse (au lieu des mailles du sol) et berge en terre --------------------------
+    if U_water is not None:
+        pond_ = U_water.intersection(shapely.LineString(P[:, :2]).buffer(PFAR + 40.0))
+        pond_ = pond_.buffer(6.0, 8).buffer(-9.0, 8).buffer(3.0, 8)
+        pond_ = pond_.difference(shapely.LineString(P[:, :2]).buffer(SHOULDER + 1.0))
+        if U_minor is not None:
+            pond_ = pond_.difference(U_minor)
+        for _, _, V_, UV_, F_ in network.surface("water", pond_, lambda Q_: terrain_h(Q_[:, 0], Q_[:, 1]), 0.12, 10.0):
+            KIND["water"] = "DECOR"
+            A("water").add(V_, UV_, F_)
+        for g_ in network.parts(pond_):
+            for rg_ in [g_.exterior] + list(g_.interiors):
+                R_ = shapely.get_coordinates(shapely.segmentize(rg_, 2.0))
+                if len(R_) < 4:
+                    continue
+                _, nn_ = network.normals(R_)
+                z_ = terrain_h(R_[:, 0], R_[:, 1])
+                s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(R_, axis=0).T))] / 2.0
+                prof_ = ((-0.9, -0.02, 0.0), (-0.3, 0.32, 0.3), (0.3, 0.32, 0.7), (0.9, -0.02, 1.0))
+                for (o0_, h0_, u0_), (o1_, h1_, u1_) in zip(prof_[:-1], prof_[1:]):
+                    for _, _, V_, UV_, F_ in network.strip("diguette", R_ + nn_ * o0_, R_ + nn_ * o1_, z_ + h0_, z_ + h1_,
+                                                           u0_, u1_, s_, np.ones(len(R_) - 1, bool)):
+                        KIND["diguette"] = "DECOR"
+                        A("diguette").add(V_, UV_, F_)
+    dike_tree = shapely.STRtree(dikes) if dikes else None
+    water_tree = shapely.STRtree(flooded) if flooded else None
+
     def push(x, y, sp, sc, minoff=SHOULDER + 1.0):
         x = np.asarray(x)
         if len(x) == 0:
@@ -1848,6 +1942,13 @@ def main():
             keepm &= CARVE["fn"](x, y) < 0.05
         if U_minor is not None:
             keepm &= ~shapely.intersects_xy(U_minor, x, y)
+        sp_ = np.asarray(sp)
+        if dike_tree is not None and len(x):                 # ni touffe ni arbre a travers une diguette ; peu de riz dans l'eau
+            pts_ = shapely.points(x, np.asarray(y))
+            keepm[dike_tree.query(pts_, predicate="dwithin", distance=0.7)[0]] = False
+            if water_tree is not None:
+                hit_ = water_tree.query(pts_, predicate="intersects")[0]
+                keepm[hit_[(sp_[hit_] != 6) | (rng.random(len(hit_)) > 0.12)]] = False
         x, y, sp, sc = x[keepm], y[keepm], np.asarray(sp)[keepm], np.asarray(sc)[keepm]
         z = terrain_h(x, y) if len(x) else np.zeros(0)
         trees.append(np.column_stack([sp, x, y, z, sc, rng.uniform(0, 6.283, len(x))]))

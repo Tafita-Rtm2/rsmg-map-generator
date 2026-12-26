@@ -174,7 +174,7 @@ def build(segs, rbs, main, mainz, half, terrain_h, in_town):
             out += strip("road_edge", P, E, h + 0.012, np.minimum(h - 0.10, terrain_h(E[:, 0], E[:, 1]) + 0.03), 0.0, 1.0, s / 5.6, ok & ~town)
             T = P + nout * 1.8
             out += strip("trottoir", P, T, h + 0.14, h + 0.14, 0.0, 1.0, s / 3.0, ok & town)
-            out += strip("beton", P, P + nout * 0.02, h - 0.02, h + 0.14, 0.0, 0.2, s / 3.0, ok & town, "DETAIL")
+            out += strip("bordure", P, P + nout * 0.02, h - 0.02, h + 0.14, 0.0, 0.2, s / 3.0, ok & town, "DETAIL")
 
     # ---- marquages des routes secondaires --------------------------------------------------------------
     nodes = [s["r"][e] for s in segs for e in (0, -1)]

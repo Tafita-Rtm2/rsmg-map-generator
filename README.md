@@ -44,3 +44,4 @@ Le format est decrit dans `manifest.json` (dans l'archive). Donnees (c) OpenStre
 - Riviere : treillis metallique (montants, diagonales, portiques, contreventement, glissieres, rivets). Canal ou pont court : poutres beton avec garde-corps.
 - Piles a nez arrondis et chevetres, terrain creuse sous le tablier.
 - Modeles : `scripts/model_ponts_blender.py` -> `assets/ponts/` (deja inclus, Blender n'est pas necessaire pour generer la carte). Pose : `scripts/ponts.py`.
+- Rizieres : parcelles irregulieres (riz haut, riz jeune, en eau) avec diguettes ; etangs a contour lisse et berges.

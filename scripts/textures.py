@@ -358,6 +358,13 @@ def blender_textures():
             a_ = _tone(a_, 0.62 if mat == "grass" else 0.72, 0.86)
         save_rgb(mat, a_, 92)
 
+    for name in ("water", "water_surface", "paddy", "paddy_jeune", "paddy_eau", "diguette", "mud", "trottoir", "bordure"):
+        im_ = Image.open(f"{src}/{name}.jpg").convert("RGB")
+        k_ = max(im_.size) / small
+        if k_ > 1:
+            im_ = im_.resize((int(im_.width / k_), int(im_.height / k_)), Image.LANCZOS)
+        save_rgb(name, _tone(np.array(im_, float), 0.85, 0.94), 92)
+
     # chaussee : asphalte SEUL (ni bord, ni ligne, ni trou peint), repete 2 x 6 sur 8,4 m x 28 m
     tile = np.array(Image.open(f"{src}/road_main.jpg").convert("RGB").resize((512, 512), Image.LANCZOS), float)
     Image.fromarray(np.clip(_tone(tile, 0.5, 0.66), 0, 255).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS).save(f"{OUT}/road_plain.jpg", quality=92)

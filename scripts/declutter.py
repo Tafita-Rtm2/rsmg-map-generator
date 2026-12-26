@@ -4,7 +4,7 @@ import numpy as np
 import shapely
 import mapbox_earcut as earcut
 
-GROUND = ("grass", "laterite", "forest", "paddy", "mud", "shoulder", "rock", "falaise", "track", "road_terre")
+GROUND = ("paddy_eau", "paddy_jeune", "diguette", "paddy", "grass", "laterite", "forest", "paddy", "mud", "shoulder", "rock", "falaise", "track", "road_terre")
 
 
 def _cross(a, b):
@@ -110,7 +110,7 @@ def clean(data, origin, main_xy, half, pads=(), keep=None):
     n = 0
     for k, d in data.items():
         base = d.get("alias") or k.split("#")[0]
-        kerb = base == "beton" and (k in ("beton#detail", "beton#rb") or k.startswith("gare:"))
+        kerb = base == "bordure" or (base == "beton" and (k in ("beton#detail", "beton#rb") or k.startswith("gare:")))
         if d.get("f") and (base in ("trottoir", "road_edge") or kerb):
             n += _cut(d, cells, tree)
     for ring, z in pads:

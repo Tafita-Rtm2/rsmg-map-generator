@@ -168,13 +168,24 @@ class Tile:
 
 
 def periodic(w, h, seed, scale=1):
-    """Bruit lisse periodique (somme de sinus a frequences entieres), 0..1."""
+    """Bruit fractal periodique (grilles de valeurs raccordees, 4 octaves), 0..1. Pas de bandes."""
     r = random.Random(seed)
-    waves = [(r.randint(-3, 3) * scale, r.randint(-3, 3) * scale, r.uniform(0, 6.28)) for _ in range(7)]
+    layers = []
+    for o in range(4):
+        g = 4 * scale * 2 ** o
+        layers.append((g, [[r.random() for _ in range(g)] for _ in range(g)], 0.55 ** o))
+    total = sum(a for _, _, a in layers)
 
     def f(x, y):
-        s = sum(math.sin(2 * math.pi * (a * x / w + b * y / h) + p) for a, b, p in waves)
-        return min(1.0, max(0.0, 0.5 + s / 5.0))
+        v = 0.0
+        for g, T, amp in layers:
+            px, py = (x / w * g) % g, (y / h * g) % g
+            i, j = int(px), int(py)
+            u, t = px - i, py - j
+            u, t = u * u * (3 - 2 * u), t * t * (3 - 2 * t)
+            i1, j1 = (i + 1) % g, (j + 1) % g
+            v += amp * ((T[j][i] * (1 - u) + T[j][i1] * u) * (1 - t) + (T[j1][i] * (1 - u) + T[j1][i1] * u) * t)
+        return min(1.0, max(0.0, 0.5 + (v / total - 0.5) * 2.2))
     return f
 
 
@@ -221,7 +232,7 @@ def road_edge():
     def col(x, y):
         if x < lim(y):
             return (58, 56, 57)
-        sand = mix((170, 140, 108), (196, 170, 134), j2(x, y))
+        sand = mix(mix((170, 134, 100), (194, 166, 130), j2(x, y)), (160, 96, 62), max(0.0, j(x * 2, y * 2) - 0.45) * 1.6)
         k = min(1.0, max(0.0, (x - 0.75) / 0.45 + (j(x, y) - 0.5) * 0.6))
         return mix(sand, mix((112, 80, 52), (104, 100, 50), j2(x * 2, y)), k)
     t.ground(col, 0.012)
@@ -273,7 +284,112 @@ def grass():
     t.render("grass", 1024, 1024)
 
 
-JOBS = dict(road_main=road_main, road_edge=road_edge, road_minor=road_minor, shoulder=shoulder, laterite=laterite, grass=grass)
+def _water(t, x, y, n1, n2, n3):
+    """Eau trouble : brun-ocre, reflets du ciel en plaques, petites rides."""
+    c = mix((106, 88, 60), (128, 112, 80), n1(x, y))
+    c = mix(c, (150, 164, 174), max(0.0, n2(x, y) - 0.55) * 1.7)
+    r = n3(x, y * 3.0)                       # petites rides horizontales, irregulieres
+    return mix(c, (172, 182, 188), max(0.0, r - 0.66) * 1.1)
+
+
+def water(name="water", w=10.0, h=8.0, debris=900):
+    t = Tile(w, h)
+    n1, n2, n3 = periodic(w, h, 11), periodic(w, h, 12), periodic(w, h, 13, 2)
+    t.ground(lambda x, y: _water(t, x, y, n1, n2, n3), 0.035)
+    g = mats("w", [(96, 110, 52), (70, 56, 36), (140, 132, 96)])
+    t.stones(g, debris, 0.006, 0.022, flat=(0.05, 0.1), region=lambda x, y: max(0, n3(x, y) - 0.6) * 2.5)
+    t.render(name, 1024, int(1024 * h / w))
+
+
+def water_surface():
+    water("water_surface", 8.0, 8.0, 600)
+
+
+RICE = [(132, 164, 48), (156, 180, 58), (112, 146, 42), (172, 182, 74)]
+
+
+def _rice(name, ground, spacing, scale, seed):
+    """Riz repique en lignes, sur boue ou sur eau. Motif de 3,6 m."""
+    t = Tile(3.6, 3.6)
+    ground(t)
+    tf = mats("r" + name, RICE, "tuft", blades=22, length=0.13)
+    n = int(round(3.6 / spacing))
+    for i in range(n):
+        for j in range(n):
+            x, y = (i + 0.5) * 3.6 / n + random.uniform(-.03, .03), (j + 0.5) * 3.6 / n + random.uniform(-.04, .04)
+            s = scale * random.uniform(0.75, 1.2)
+            t.put(random.choice(tf), x, y, 0.0, (s, s, s))
+    t.render(name, 1024, 1024)
+
+
+def _wet(t):
+    n1, n2 = periodic(3.6, 3.6, 21), periodic(3.6, 3.6, 22, 2)
+    t.ground(lambda x, y: mix((82, 64, 40), (108, 90, 54), n1(x, y)) if n2(x, y) < 0.6 else (74, 80, 46), 0.02)
+
+
+def paddy():
+    _rice("paddy", _wet, 0.17, 1.15, 1)
+
+
+def paddy_jeune():
+    _rice("paddy_jeune", _wet, 0.26, 0.7, 2)
+
+
+def paddy_eau():
+    def g(t):
+        n1, n2, n3 = periodic(3.6, 3.6, 31), periodic(3.6, 3.6, 32), periodic(3.6, 3.6, 33, 2)
+        t.ground(lambda x, y: _water(t, x, y, n1, n2, n3), 0.015)
+    _rice("paddy_eau", g, 0.30, 0.45, 3)
+
+
+def diguette():
+    """Levee de terre : u en travers (herbe sur les cotes, terre tassee au milieu), v le long (2 m)."""
+    t = Tile(1.0, 2.0, wrap_x=False)
+    n1, n2 = periodic(1.0, 2.0, 41), periodic(1.0, 2.0, 42, 2)
+    edge = lambda x: min(1.0, abs(x - 0.5) * 2.6)
+    t.ground(lambda x, y: mix(mix((142, 104, 70), (112, 82, 54), n1(x, y)), (84, 88, 40), max(0, edge(x) - 0.55) * 2), 0.01)
+    g = mats("d", [(150, 114, 80), (108, 80, 56), (168, 140, 104)])
+    t.stones(g, 1500, 0.004, 0.02)
+    t.tufts(mats("dt", BLADE, "tuft", blades=30, length=0.09), 420, 0.5, 1.1,
+            region=lambda x, y: max(0.04, edge(x) ** 2 - 0.15 + (n2(x, y) - 0.5) * 0.5))
+    t.render("diguette", 384, 768)
+
+
+def mud():
+    t = Tile(3, 3)
+    n1, n2 = periodic(3, 3, 51), periodic(3, 3, 52, 3)
+    t.ground(lambda x, y: mix((88, 66, 46), (124, 98, 68), 0.6 * n1(x, y) + 0.4 * n2(x, y)))
+    t.stones(mats("mu", [(96, 72, 50), (130, 104, 76), (70, 54, 40)]), 4000, 0.006, 0.03, flat=(0.15, 0.35))
+    t.render("mud", 768, 768)
+
+
+def trottoir():
+    """Beton use en dalles (1,6 m), joints, taches et gravillons. Motif de 3,2 m."""
+    t = Tile(3.2, 3.2)
+    n1, n2 = periodic(3.2, 3.2, 61), periodic(3.2, 3.2, 62, 3)
+
+    def col(x, y):
+        c = mix((150, 144, 134), (178, 170, 156), n1(x, y))
+        c = mix(c, (112, 100, 86), max(0.0, n2(x, y) - 0.62) * 1.6)
+        if min(x % 1.6, 1.6 - x % 1.6) < 0.012 or min(y % 1.6, 1.6 - y % 1.6) < 0.012:
+            c = (84, 74, 62)
+        return c
+    t.ground(col, 0.008)
+    t.stones(mats("tr", [(188, 180, 166), (120, 112, 100), (150, 128, 108)]), 7000, 0.003, 0.008, flat=(0.1, 0.3))
+    t.render("trottoir", 1024, 1024)
+
+
+def bordure():
+    """Bordure en blocs de pierre (0,8 m)."""
+    t = Tile(3.2, 0.8)
+    n1 = periodic(3.2, 0.8, 71, 2)
+    t.ground(lambda x, y: (70, 62, 54) if min(x % 0.8, 0.8 - x % 0.8) < 0.012 else mix((128, 124, 116), (166, 160, 148), n1(x, y)), 0.008)
+    t.stones(mats("bo", [(178, 172, 160), (104, 98, 90), (146, 132, 116)]), 2500, 0.004, 0.012, flat=(0.1, 0.3))
+    t.render("bordure", 1024, 256)
+
+
+JOBS = dict(water=water, water_surface=water_surface, paddy=paddy, paddy_jeune=paddy_jeune, paddy_eau=paddy_eau,
+            diguette=diguette, mud=mud, trottoir=trottoir, bordure=bordure, road_main=road_main, road_edge=road_edge, road_minor=road_minor, shoulder=shoulder, laterite=laterite, grass=grass)
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 for name in (args or JOBS):
     random.seed(sum(map(ord, name)))
