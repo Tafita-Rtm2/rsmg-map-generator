@@ -15,6 +15,7 @@ from shapely.ops import unary_union
 import atlas as atl
 from PIL import Image
 import extras as ex3d
+import ponts
 import houses as hs
 import commerce as cm
 import props as pr
@@ -326,6 +327,7 @@ def main():
             chw_.append(hw_)
             cdp_.append(dp_)
     bridges = []
+    canaux = set()             # ponts sur canal : poutres beton (rivieres : treillis metallique)
     if cp_:
         cp_, chw_, cdp_ = np.array(cp_), np.array(chw_), np.array(cdp_)
         ctree_ = cKDTree(cp_)
@@ -350,6 +352,8 @@ def main():
                 if i1_ - i0_ >= 4:
                     ROADH[i0_:i1_ + 1] = np.linspace(ROADH[i0_], ROADH[i1_], i1_ - i0_ + 1)
                     bridges.append((i0_, i1_))
+                    if wt_ == "canal":
+                        canaux.add(i0_)
     print(f"cours d'eau : {len(rivers)}, ponts : {len(bridges)}", flush=True)
 
     # ------------------------------------------------------------------ relief (bande le long de la route)
@@ -371,6 +375,10 @@ def main():
     Y = P[:, 1:2] + N[:, 1:2] * OE
     Z = terrain_h(X, Y)
     Z = np.where(np.abs(OE) <= SHOULDER + 0.01, ROADH[:, None] + edge_profile(np.abs(OE)), Z)
+    for i0_, i1_ in bridges:      # sous le pont : vide jusqu'au lit (les stations d'extremite restent au niveau = berges)
+        for i_ in range(i0_ + 1, i1_):
+            near_ = np.abs(OE[i_]) <= 14.0
+            Z[i_, near_] = np.minimum(terrain_h(X[i_, near_], Y[i_, near_]), ROADH[i_] - 3.8)
     Vall = np.stack([X, Y, Z], -1).reshape(-1, 3)
 
     ii, jj = np.meshgrid(np.arange(n - 1), np.arange(m - 1), indexing="ij")
@@ -1652,41 +1660,15 @@ def main():
     atl_pages = borne_at.save(f"{W}/tex") + sign_at.save(f"{W}/tex") + ens_at.save(f"{W}/tex") + pub_at.save(f"{W}/tex")
     U_build = union(occupied + new_polys + [Point(a_, b_).buffer(c_ + 0.5) for a_, b_, c_ in extra_fp])
 
-    # ponts : chaque pont a sa propre largeur de tablier, son epaisseur et son type de garde-corps (beton, metal, pierre, bornes)
+    # ponts : modeles Blender (treillis metallique pour les longs, poutres beton pour les courts) avec piles
+    KIND["acier_pont"] = KIND["beton_pont"] = "SOLID"
+    n_tr = 0
     for i0_, i1_ in bridges:
-        brng_ = np.random.default_rng(a.seed + 7000 + int(i0_))
-        BR_T = float(brng_.uniform(0.5, 1.05))
-        style_ = int(brng_.integers(0, 4))
-        hwb_ = ROAD_HALF + float(brng_.uniform(0.35, 0.8))
-        for i_ in range(i0_, i1_):
-            mp_ = (P[i_] + P[i_ + 1]) / 2
-            ang_ = math.atan2(P[i_ + 1, 1] - P[i_, 1], P[i_ + 1, 0] - P[i_, 0])
-            hm_ = float(min(ROADH[i_], ROADH[i_ + 1]))
-            dv_ = np.array([math.cos(ang_), math.sin(ang_)])
-            A("beton").add(*ex3d.box(mp_[0], mp_[1], hm_ - 0.05 - BR_T, ang_, 2.6, hwb_, BR_T, 3.0, bottom=True))
-            for sd_ in (-1, 1):
-                c_ = mp_ + N[i_] * sd_ * (hwb_ - 0.2)
-                if style_ == 0:                                       # parapet beton + lisse haute + poteaux
-                    A("beton").add(*ex3d.box(c_[0], c_[1], hm_, ang_, 2.6, 0.2, 0.95, 2.0))
-                    A("beton").add(*ex3d.box(c_[0], c_[1], hm_ + 0.95, ang_, 2.6, 0.3, 0.12, 2.0))
-                    for fr_ in (-0.5, 0.0):
-                        pc_ = c_ + dv_ * fr_ * STEP
-                        A("beton").add(*ex3d.box(pc_[0], pc_[1], hm_, ang_, 0.2, 0.3, 1.3, 1.0))
-                elif style_ == 1:                                     # garde-corps metallique sur bordure basse
-                    A("beton").add(*ex3d.box(c_[0], c_[1], hm_, ang_, 2.6, 0.25, 0.2, 2.0))
-                    for zz_ in (0.5, 1.0):
-                        A("pole").add(*ex3d.box(c_[0], c_[1], hm_ + zz_, ang_, 2.6, 0.04, 0.06, 1.0))
-                    for fr_ in (-0.5, -0.1, 0.3):
-                        pc_ = c_ + dv_ * fr_ * STEP
-                        A("pole").add(*ex3d.box(pc_[0], pc_[1], hm_ + 0.2, ang_, 0.05, 0.05, 0.9, 1.0))
-                elif style_ == 2:                                     # vieux pont : parapet epais en pierre / brique
-                    A("brique").add(*ex3d.box(c_[0], c_[1], hm_, ang_, 2.6, 0.32, 0.85, 1.5))
-                    A("beton").add(*ex3d.box(c_[0], c_[1], hm_ + 0.85, ang_, 2.6, 0.4, 0.1, 2.0))
-                else:                                                 # simple bordure + bornes en beton
-                    A("beton").add(*ex3d.box(c_[0], c_[1], hm_, ang_, 2.6, 0.22, 0.3, 2.0))
-                    for fr_ in (-0.4, 0.1):
-                        pc_ = c_ + dv_ * fr_ * STEP
-                        A("beton").add(*ex3d.box(pc_[0], pc_[1], hm_ + 0.3, ang_, 0.2, 0.2, 0.55, 1.0))
+        parts_, tr_ = ponts.build(P, ROADH, i0_, i1_, lambda x_, y_: float(terrain_h(x_, y_)), metal=i0_ not in canaux)
+        n_tr += tr_
+        for mat_, V_, UV_, F_ in parts_:
+            A(mat_).add(V_, UV_, F_)
+    print(f"ponts modelises : {n_tr} en treillis, {len(bridges) - n_tr} en poutres beton", flush=True)
     for i0_, i1_ in bridges:                                   # details de pont : bordure interieure, joints de dilatation, culees
         for i_ in range(i0_, i1_):
             mp_ = (P[i_] + P[i_ + 1]) / 2
@@ -1789,11 +1771,6 @@ def main():
             A("beton").add(*ex3d.box(c_[0], c_[1], zg_ - 0.1, float(heading[i_]), 0.9, 0.17, 0.1 + 0.17 * (k_ + 1), 2.0))
         extra_fp.append((b_[0], b_[1], 1.8))
         n_mar += 1
-    for i0_, i1_ in bridges:                                        # arches sous le tablier
-        L_ = (i1_ - i0_) * STEP
-        nsp_ = max(1, int(round(L_ / 16.0)))
-        A("beton").add(*ex3d.bridge_arches(P[i0_], P[i1_], float(ROADH[i0_]) - 0.85, float(ROADH[i1_]) - 0.85, nsp_,
-                                           float(np.clip(0.22 * L_ / nsp_, 1.0, 3.5)), lambda x_, y_: float(terrain_h(x_, y_))))
     # ---- objets OSM supplementaires : murs, cloetures, glissieres, rochers, bornes, tours, reservoirs, monuments
     BAR = {"wall": (1.7, "wall_white", 0.12), "retaining_wall": (1.3, "beton", 0.2), "city_wall": (2.5, "wall_brick", 0.3),
            "fence": (1.25, "pole", 0.03), "guard_rail": (0.75, "pole", 0.06), "handrail": (1.0, "pole", 0.04),
@@ -1843,7 +1820,7 @@ def main():
             A("pole" if mm_ in ("mast", "flagpole") else "beton").add(*ex3d.cylinder(x_, y_, z_, h_, r_, r_ * (0.7 if mm_ in ("tower", "chimney") else 1.0), 12))
             n_man += 1
     print(f"OSM en plus : barrieres {n_bar}, rochers {n_orock}, structures {n_man}", flush=True)
-    print(f"rochers : {n_rock}, plaques d'egout : {n_plq}, marches : {n_mar}, ponts a arches : {len(bridges)}", flush=True)
+    print(f"rochers : {n_rock}, plaques d'egout : {n_plq}, marches : {n_mar}, ponts : {len(bridges)}", flush=True)
 
     # ------------------------------------------------------------------ vegetation
     # especes : 0 eucalyptus, 1 arbre rond (manguier...), 2 pin, 3 ravinala, 4 buisson, 5 herbe, 6 riz (rizieres)

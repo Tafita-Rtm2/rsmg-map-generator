@@ -316,6 +316,8 @@ def user_assets():
 
 
 def finish_assets():
+    for n_ in ("acier_pont", "beton_pont"):      # textures des ponts, rendues avec Blender (model_ponts_blender.py)
+        Image.open(os.path.join(os.path.dirname(__file__), "..", "assets", "ponts", n_ + ".jpg")).convert("RGB").save(f"{OUT}/{n_}.jpg", quality=90)
     try:
         Image.open(f"{OUT}/rock.jpg").convert("RGB").save(f"{OUT}/boulder.jpg", quality=86)     # rochers 3D du bord de route
     except Exception as e:  # noqa

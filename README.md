@@ -39,3 +39,8 @@ Le format est decrit dans `manifest.json` (dans l'archive). Donnees (c) OpenStre
   Relancer : `blender -b --factory-startup -P scripts/bake_textures_blender.py -- road_main` (sans nom = tout).
 - La chaussee (`route.png`) ne contient que l'asphalte. Les cotes (`bord_route.png`) sont une bande separee qui suit les virages.
 - `scripts/network.py` fusionne toutes les routes OSM en une seule surface (angles arrondis), avec ronds-points, talus, trottoirs, marquages et chemins de trafic.
+
+## Ponts modelises avec Blender
+- Riviere : treillis metallique (montants, diagonales, portiques, contreventement, glissieres, rivets). Canal ou pont court : poutres beton avec garde-corps.
+- Piles a nez arrondis et chevetres, terrain creuse sous le tablier.
+- Modeles : `scripts/model_ponts_blender.py` -> `assets/ponts/` (deja inclus, Blender n'est pas necessaire pour generer la carte). Pose : `scripts/ponts.py`.
