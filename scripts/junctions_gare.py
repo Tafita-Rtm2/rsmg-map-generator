@@ -82,7 +82,7 @@ def _kerb(line, height, lo, hi):
     return out
 
 
-def roundabout(c, r_out, r_in, arms, height, paint_only=False):
+def roundabout(c, r_out, r_in, arms, height, paint_only=False, avoid=None):
     """arms : liste de (polyligne N x 2, largeur) passant par ou arrivant a l'anneau de centre c."""
     c = np.asarray(c, float)
     centre = shapely.points(*c)
@@ -121,9 +121,12 @@ def roundabout(c, r_out, r_in, arms, height, paint_only=False):
     top = shapely.union_all([smooth.difference(body), smooth.intersection(centre.buffer(r_out + 4.0, 48))]).difference(hole)
     meshes = _surface("road_main", top, height, 0.035, 8.0)
     walk = smooth.buffer(2.0, 16).difference(smooth).intersection(centre.buffer(r_out + REACH - 2.0, 48)).difference(roads)
+    if avoid is not None:                                   # jamais de trottoir ni de bordure en travers d'une chaussee
+        walk = walk.difference(avoid)
     meshes += _surface("trottoir", walk, height, 0.12, 3.0)
     edge = smooth.exterior if smooth.geom_type == "Polygon" else max(smooth.geoms, key=lambda g: g.area).exterior
-    meshes += _kerb(edge.intersection(centre.buffer(r_out + REACH - 2.0, 48)).difference(roads.buffer(0.05)), height, 0.0, 0.16)
+    meshes += _kerb(edge.intersection(centre.buffer(r_out + REACH - 2.0, 48)).difference(roads.buffer(0.05) if avoid is None else shapely.union_all([roads, avoid]).buffer(0.05)),
+                    height, 0.0, 0.16)
     if paint_only:                                          # la surface, les bords et l'anneau viennent de network.py
         meshes = []
     paint = []
@@ -133,8 +136,8 @@ def roundabout(c, r_out, r_in, arms, height, paint_only=False):
         half = wd / 2
         isl = 0.0
         if wd >= 6.0:
-            isl = min(1.3, wd * 0.17)
-            tear = Polygon([at(1.6, -isl * 0.7), at(2.4, -isl), at(9.5, -0.15), at(9.5, 0.15), at(2.4, isl), at(1.6, isl * 0.7)])
+            isl = min(0.8, wd * 0.1)                     # ilots separateurs fins : ils ne mangent pas l'entree
+            tear = Polygon([at(1.6, -isl * 0.7), at(2.4, -isl), at(7.0, -0.12), at(7.0, 0.12), at(2.4, isl), at(1.6, isl * 0.7)])
             meshes += _surface("beton", tear, height, 0.16, 2.0)
             meshes += _kerb(tear.exterior, height, 0.0, 0.16)
         for o in np.arange(isl + 0.3, half - 0.3, 1.0):     # « cedez le passage » : pointilles au bord de l'anneau

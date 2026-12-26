@@ -508,7 +508,7 @@ def main():
     # CACHE : si une generation precedente avec les MEMES parametres a deja produit route + OSM + relief (restaures par
     # le workflow), on ne retelecharge ni ne relit rien (gain : ~10-30 min).
     sig = {"road": a.road.upper().replace(" ", ""), "km_from": a.km_from, "km_to": a.km_to, "corridor": a.corridor,
-           "far": a.far, "start_lat": a.start_lat, "start_lon": a.start_lon, "v": 1}
+           "far": a.far, "start_lat": a.start_lat, "start_lon": a.start_lon, "v": 2}
     mj = f"{a.out}/cache_meta.json"
     cached = False
     try:

@@ -584,7 +584,8 @@ class Gare:
             arms = [(np.array(l_, float) - self.origin, w_) for l_, w_ in self.arms]
             north = self.warp(np.c_[_resample(np.array(AXIS_M, float), 2.0), np.full(len(_resample(np.array(AXIS_M, float), 2.0)), RB_Z)])
             arms.append((north[:, :2], 2 * ROAD_HALF))
-            for mat, kind, V, UV, F in jc.roundabout(self.rbc, RB_OUT, RB_IN, arms, lambda Q: self.height(Q) + 0.01):
+            for mat, kind, V, UV, F in jc.roundabout(self.rbc, RB_OUT, RB_IN, arms, lambda Q: self.height(Q) + 0.01,
+                                                     avoid=shapely.union_all([self.road, LineString(north[:, :2]).buffer(ROAD_HALF, cap_style=2)])):
                 tot += mesh(mat, "GND" if mat == "road_main" else kind, V, UV, F)
         return tot
 
