@@ -209,14 +209,36 @@ def mats(prefix, colors, kind="stone", **kw):
     return out
 
 
+def cracks(t, n, length, z, seed, color=(16, 15, 15), r=0.0035):
+    """Fissures : marches aleatoires de petits eclats sombres."""
+    me = stone_meshes(material(f"crk{seed}", [color]), 3)
+    rnd = random.Random(seed)
+    for _ in range(n):
+        x, y, a = rnd.uniform(0, t.w), rnd.uniform(0, t.h), rnd.uniform(0, 6.283)
+        for _ in range(int(length / r)):
+            a += rnd.uniform(-0.35, 0.35)
+            x, y = (x + math.cos(a) * r) % t.w, (y + math.sin(a) * r) % t.h
+            s_ = r * rnd.uniform(0.6, 1.3)
+            t.put(rnd.choice(me), x, y, z, (s_, s_, s_ * 0.2))
+
+
 def road_main():
+    """Enrobe noir : granulats serres, reprises de goudron, taches d'huile, fissures."""
     t = Tile(4.2, 28 / 6)
-    n1 = periodic(t.w, t.h, 1)
-    t.ground(lambda x, y: mix((52, 51, 53), (66, 63, 62), n1(x, y)), 0.04)
+    n1, n2, n3 = periodic(t.w, t.h, 1), periodic(t.w, t.h, 11, 2), periodic(t.w, t.h, 12, 8)
+
+    def col(x, y):
+        c = mix((34, 33, 35), (50, 48, 47), n1(x, y))
+        c = mix(c, (30, 29, 30), max(0.0, n2(x, y) - 0.7) * 1.2)
+        return mix(c, (68, 62, 55), max(0.0, n3(x, y) - 0.72) * 1.4)
+    t.ground(col, 0.02)
     g = mats("a", ASPH)
-    t.stones(g, 75000, 0.005, 0.010, flat=(0.25, 0.4), z=-0.001)
-    t.stones(g, 5000, 0.010, 0.016, flat=(0.18, 0.3), z=-0.001)
-    t.render("road_main", 1024, 1138)
+    oil = lambda x, y: 0.75 if n2(x, y) > 0.72 else 1.0
+    t.stones(g, 80000, 0.004, 0.009, flat=(0.3, 0.5), z=-0.001, region=oil)
+    t.stones(g, 9000, 0.009, 0.015, flat=(0.2, 0.35), z=-0.001, region=oil)
+    t.stones(mats("aq", [(170, 164, 150), (140, 126, 108)]), 2200, 0.003, 0.006, flat=(0.3, 0.5), z=0.001)
+    cracks(t, 9, 0.9, 0.004, 21)
+    t.render("road_main", 1024, 1138, 48)
 
 
 def road_edge():
@@ -413,33 +435,46 @@ def mud():
 
 
 def trottoir():
-    """Beton use en dalles (1,6 m), joints, taches et gravillons. Motif de 3,2 m."""
+    """Trottoir beton : dalles de 0,8 m aux teintes differentes, joints creux, fissures, taches, gravillons."""
     t = Tile(3.2, 3.2)
-    n1, n2 = periodic(3.2, 3.2, 61), periodic(3.2, 3.2, 62, 3)
+    n1, n2, n3 = periodic(3.2, 3.2, 61), periodic(3.2, 3.2, 62, 3), periodic(3.2, 3.2, 63, 10)
+    rnd = random.Random(64)
+    tone = [[rnd.uniform(0.86, 1.08) for _ in range(4)] for _ in range(4)]
 
     def col(x, y):
-        c = mix((150, 144, 134), (178, 170, 156), n1(x, y))
-        c = mix(c, (112, 100, 86), max(0.0, n2(x, y) - 0.62) * 1.6)
-        if min(x % 1.6, 1.6 - x % 1.6) < 0.012 or min(y % 1.6, 1.6 - y % 1.6) < 0.012:
-            c = (84, 74, 62)
-        return c
-    t.ground(col, 0.008)
-    t.stones(mats("tr", [(188, 180, 166), (120, 112, 100), (150, 128, 108)]), 7000, 0.003, 0.008, flat=(0.1, 0.3))
-    t.render("trottoir", 1024, 1024)
+        c = mix((112, 108, 102), (142, 136, 126), n1(x, y))
+        c = tuple(v * tone[int(y / 0.8) % 4][int(x / 0.8) % 4] for v in c)
+        c = mix(c, (74, 66, 56), max(0.0, n2(x, y) - 0.6) * 1.8)
+        c = mix(c, (168, 162, 150), max(0.0, n3(x, y) - 0.7) * 1.2)
+        d = min(x % 0.8, 0.8 - x % 0.8, y % 0.8, 0.8 - y % 0.8)
+        if d < 0.008:
+            return (40, 36, 30)
+        return mix(c, (88, 80, 68), max(0.0, 1 - (d - 0.008) / 0.035))
+    t.ground(col, 0.006)
+    t.stones(mats("tr", [(164, 156, 142), (84, 78, 70), (124, 106, 90)]), 16000, 0.002, 0.006, flat=(0.2, 0.4))
+    t.stones(mats("trg", GRAV), 350, 0.006, 0.014)
+    cracks(t, 7, 0.7, 0.003, 65, (38, 34, 30), 0.0028)
+    t.render("trottoir", 1024, 1024, 48)
 
 
 def bordure():
-    """Bordure en blocs de pierre (0,8 m)."""
+    """Bordure en blocs de beton (0,8 m), joints et salissures."""
     t = Tile(3.2, 0.8)
-    n1 = periodic(3.2, 0.8, 71, 2)
-    t.ground(lambda x, y: (70, 62, 54) if min(x % 0.8, 0.8 - x % 0.8) < 0.012 else mix((128, 124, 116), (166, 160, 148), n1(x, y)), 0.008)
-    t.stones(mats("bo", [(178, 172, 160), (104, 98, 90), (146, 132, 116)]), 2500, 0.004, 0.012, flat=(0.1, 0.3))
-    t.render("bordure", 1024, 256)
+    n1, n2 = periodic(3.2, 0.8, 71, 2), periodic(3.2, 0.8, 72, 6)
+
+    def col(x, y):
+        if min(x % 0.8, 0.8 - x % 0.8) < 0.012:
+            return (38, 34, 28)
+        return mix(mix((110, 106, 98), (146, 140, 128), n1(x, y)), (72, 62, 50), max(0.0, n2(x, y) - 0.55) * 1.7)
+    t.ground(col, 0.006)
+    t.stones(mats("bo", [(160, 154, 142), (78, 72, 64), (128, 114, 98)]), 6000, 0.002, 0.009, flat=(0.2, 0.4))
+    t.render("bordure", 1024, 256, 48)
 
 
 JOBS = dict(water=water, water_surface=water_surface, paddy=paddy, paddy_jeune=paddy_jeune, paddy_eau=paddy_eau,
             diguette=diguette, mud=mud, trottoir=trottoir, bordure=bordure, road_main=road_main, road_edge=road_edge, road_minor=road_minor, shoulder=shoulder, laterite=laterite, grass=grass)
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-for name in (args or JOBS):
+# eau : image fournie par le proprietaire (eau sale), rendue seulement si on la demande par son nom
+for name in (args or [k for k in JOBS if k not in ("water", "water_surface")]):
     random.seed(sum(map(ord, name)))
     JOBS[name]()

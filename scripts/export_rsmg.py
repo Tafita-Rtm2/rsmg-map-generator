@@ -227,7 +227,10 @@ def main():
         import shapely as _sh
         pads_ = json.load(open(f"{W}/pads.json")) if os.path.exists(f"{W}/pads.json") else []
         keep_ = _sh.affinity.translate(GARE.island, -(tx - ox), -(ty - oy)) if GARE is not None and GARE.rbc is not None else None
-        print(f"troncon {ti}: {_dc.clean(data, (tx, ty), R[:, :2], 4.2, pads_, keep_, json.load(open(f"{W}/water_cut.json")) if os.path.exists(f"{W}/water_cut.json") else ())} triangles retires de la chaussee et des stations", flush=True)
+        wc_path = f"{W}/water_cut.json"
+        water_cut_ = json.load(open(wc_path)) if os.path.exists(wc_path) else ()
+        ncut_ = _dc.clean(data, (tx, ty), R[:, :2], 4.2, pads_, keep_, water_cut_)
+        print(f"troncon {ti}: {ncut_} triangles retires de la chaussee et des stations", flush=True)
         objects, vcount = [], 0          # objets en cours
         cur_parts, cur_v, cur_f = [], 0, 0
         out_objs = []

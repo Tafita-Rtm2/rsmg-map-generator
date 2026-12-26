@@ -363,11 +363,11 @@ def blender_textures():
         k_ = max(im_.size) / small
         if k_ > 1:
             im_ = im_.resize((int(im_.width / k_), int(im_.height / k_)), Image.LANCZOS)
-        save_rgb(name, np.array(im_, float) if name in ("water", "water_surface") else _tone(np.array(im_, float), 0.85, 0.94), 92)
+        save_rgb(name, np.array(im_, float) if name in ("water", "water_surface") else _tone(np.array(im_, float), 0.85, 0.84 if name in ("trottoir", "bordure") else 0.94), 92)
 
     # chaussee : asphalte SEUL (ni bord, ni ligne, ni trou peint), repete 2 x 6 sur 8,4 m x 28 m
     tile = np.array(Image.open(f"{src}/road_main.jpg").convert("RGB").resize((512, 512), Image.LANCZOS), float)
-    Image.fromarray(np.clip(_tone(tile, 0.5, 0.66), 0, 255).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS).save(f"{OUT}/road_plain.jpg", quality=92)
+    Image.fromarray(np.clip(_tone(tile, 0.5, 0.84), 0, 255).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS).save(f"{OUT}/road_plain.jpg", quality=92)
     W, H = 1024, 3072
     img = np.tile(tile, (6, 2, 1))
     mean = img.mean((0, 1))
@@ -377,11 +377,11 @@ def blender_textures():
     img *= (1 - 0.11 * wheel)[None, :, None]
     big = tnoise(H, 9)[:, :W]                                                       # variation large, casse la repetition
     img *= (0.92 + 0.16 * big)[..., None]
-    save_rgb("road_main", _tone(img, 0.5, 0.66), 92)
+    save_rgb("road_main", _tone(img, 0.5, 0.84), 92)
     e_ = np.array(Image.open(f"{src}/road_edge.jpg").convert("RGB"), float)
     u_ = np.arange(e_.shape[1]) / e_.shape[1]
     tar_ = np.clip((0.22 - u_) / 0.08, 0, 1)[None, :, None]      # cote asphalte : meme noir que la chaussee
-    save_rgb("road_edge", _tone(e_, 0.5, 0.66) * tar_ + _tone(e_, 0.68, 0.86) * (1 - tar_), 92)
+    save_rgb("road_edge", _tone(e_, 0.5, 0.84) * tar_ + _tone(e_, 0.68, 0.86) * (1 - tar_), 92)
     print("[texture] sols Blender <- assets/blender", flush=True)
 
 
