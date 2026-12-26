@@ -242,6 +242,9 @@ def sharpen_textures(map_dir):
         base = os.path.basename(f)[5:-4]                  # gndNN / matNN partagent la meme image
         src = os.path.join(HERE, "..", "assets", "gare_hd", f"gnd{base[3:]}.png")
         if base[:3] in ("gnd", "mat") and os.path.exists(src):
+            if base[3:] in ("05", "07"):                  # cases « herbe » -> goudron (stationnements)
+                from gare import _asphalt
+                src = _asphalt(src)
             shutil.copyfile(src, f)
             n += 1
     return n

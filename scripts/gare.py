@@ -156,7 +156,12 @@ def _asphalt(path):
     from PIL import Image
     im = np.array(Image.open(path).convert("RGB"), float)
     r, g, b = im[..., 0], im[..., 1], im[..., 2]
-    green = (g > b + 18) & (r < g + 60)
+    atlas05 = "05" in os.path.basename(path)
+    green = (g > b + 18) & (r < g - 3 if atlas05 else r < g + 60)      # atlas 05 : on garde ble et talus de terre
+    if atlas05:                                                        # lignes blanches des vignettes de route (rangee du haut)
+        top = np.zeros(r.shape, bool)
+        top[: int(r.shape[0] * 0.24)] = True
+        green |= top & (np.minimum(np.minimum(r, g), b) > 150)
     tar = 72 + np.random.default_rng(3).normal(0, 7, r.shape)
     im[green] = np.stack([tar, tar, tar + 2], -1)[green]
     out = os.path.join(tempfile.gettempdir(), "gare_" + os.path.basename(path))
