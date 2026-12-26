@@ -292,17 +292,69 @@ def _water(t, x, y, n1, n2, n3):
     return mix(c, (172, 182, 188), max(0.0, r - 0.66) * 1.1)
 
 
-def water(name="water", w=10.0, h=8.0, debris=900):
+def _water_mesh(t, z=0.0, n=640):
+    """Plan d'eau : vraies vagues (somme d'ondes periodiques), reflet du ciel selon la pente, eau profonde trouble."""
+    import numpy as np
+    u = np.linspace(0, 1, n + 1)
+    X, Y = np.meshgrid(u * t.w, u * t.h)
+    rng = np.random.default_rng(12)
+    H, Gx, Gy = 0.0, 0.0, 0.0
+    for count, lo, hi, amp in ((10, 1, 4, 0.020), (26, 4, 14, 0.0050), (60, 14, 48, 0.0011)):
+        for _ in range(count):
+            f = rng.integers(lo, hi + 1)
+            a = rng.normal(0.0, 0.55) + math.pi / 2                  # vent dominant : rides surtout transversales
+            kx, ky = int(round(f * math.cos(a))), int(round(f * math.sin(a)))
+            if not kx and not ky:
+                continue
+            p = rng.uniform(0, 2 * math.pi) + 2 * math.pi * (kx * X / t.w + ky * Y / t.h)
+            s_, c_ = np.sin(p), np.cos(p)
+            H = H + amp * s_
+            Gx = Gx + amp * c_ * 2 * math.pi * kx / t.w
+            Gy = Gy + amp * c_ * 2 * math.pi * ky / t.h
+    N = np.dstack([-Gx, -Gy, np.ones_like(X)])
+    N /= np.linalg.norm(N, axis=2, keepdims=True)
+    V = np.array([0.0, -0.82, 0.57])                                 # regard rasant, comme depuis la route
+    ndv = np.clip(N @ V, 0.02, 1.0)
+    Rz = np.clip(2 * ndv * N[..., 2] - V[2], 0.0, 1.0)
+    Rx = 2 * ndv * N[..., 0] - V[0]
+    s = np.clip(Rz * 1.25, 0, 1)[..., None]
+    sky = np.array([188, 201, 214]) * (1 - s) + np.array([78, 122, 176]) * s
+    cloud = np.clip((np.sin(Rx * 9 + Rz * 13) * np.sin(Rz * 21 - Rx * 5) - 0.25) * 1.6, 0, 1)[..., None]
+    sky = sky * (1 - cloud) + np.array([226, 230, 234]) * cloud
+    deep = np.array([52, 60, 44]) + np.clip(H * 500, -8, 14)[..., None]
+    fres = np.clip(0.30 + 0.80 * (1 - ndv) ** 3, 0, 1)[..., None]
+    C = deep * (1 - fres) + sky * fres
+    P = np.dstack([X, Y, H * 0.3 + z]).reshape(-1, 3)
+    w = n + 1
+    a = (np.arange(n)[None, :] + w * np.arange(n)[:, None]).ravel()
+    F = np.stack([a, a + 1, a + w + 1, a + w], 1)
+    me = bpy.data.meshes.new("eau")
+    me.from_pydata(P.tolist(), [], F.tolist())
+    ca = me.color_attributes.new("c", "FLOAT_COLOR", "POINT")
+    lc = np.ones((len(P), 4), np.float32)
+    c = C.reshape(-1, 3) / 255.0
+    lc[:, :3] = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    ca.data.foreach_set("color", lc.ravel())
+    m = bpy.data.materials.new("eau")
+    m.use_nodes = True
+    nt = m.node_tree
+    at = nt.nodes.new("ShaderNodeAttribute")
+    at.attribute_name = "c"
+    em = nt.nodes.new("ShaderNodeEmission")
+    nt.links.new(at.outputs["Color"], em.inputs["Color"])
+    nt.links.new(em.outputs["Emission"], nt.nodes["Material Output"].inputs["Surface"])
+    me.materials.append(m)
+    t.col.objects.link(bpy.data.objects.new("eau", me))
+
+
+def water(name="water", w=9.0, h=9.0):
     t = Tile(w, h)
-    n1, n2, n3 = periodic(w, h, 11), periodic(w, h, 12), periodic(w, h, 13, 2)
-    t.ground(lambda x, y: _water(t, x, y, n1, n2, n3), 0.035)
-    g = mats("w", [(96, 110, 52), (70, 56, 36), (140, 132, 96)])
-    t.stones(g, debris, 0.006, 0.022, flat=(0.05, 0.1), region=lambda x, y: max(0, n3(x, y) - 0.6) * 2.5)
-    t.render(name, 1024, int(1024 * h / w))
+    _water_mesh(t)
+    t.render(name, 1024, 1024, 8)
 
 
 def water_surface():
-    water("water_surface", 8.0, 8.0, 600)
+    water("water_surface", 9.0, 9.0)
 
 
 RICE = [(132, 164, 48), (156, 180, 58), (112, 146, 42), (172, 182, 74)]
@@ -336,10 +388,7 @@ def paddy_jeune():
 
 
 def paddy_eau():
-    def g(t):
-        n1, n2, n3 = periodic(3.6, 3.6, 31), periodic(3.6, 3.6, 32), periodic(3.6, 3.6, 33, 2)
-        t.ground(lambda x, y: _water(t, x, y, n1, n2, n3), 0.015)
-    _rice("paddy_eau", g, 0.30, 0.45, 3)
+    _rice("paddy_eau", lambda t: _water_mesh(t, -0.02, 360), 0.30, 0.45, 3)
 
 
 def diguette():

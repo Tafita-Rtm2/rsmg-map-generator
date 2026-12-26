@@ -363,7 +363,7 @@ def blender_textures():
         k_ = max(im_.size) / small
         if k_ > 1:
             im_ = im_.resize((int(im_.width / k_), int(im_.height / k_)), Image.LANCZOS)
-        save_rgb(name, _tone(np.array(im_, float), 0.85, 0.94), 92)
+        save_rgb(name, np.array(im_, float) if name in ("water", "water_surface") else _tone(np.array(im_, float), 0.85, 0.94), 92)
 
     # chaussee : asphalte SEUL (ni bord, ni ligne, ni trou peint), repete 2 x 6 sur 8,4 m x 28 m
     tile = np.array(Image.open(f"{src}/road_main.jpg").convert("RGB").resize((512, 512), Image.LANCZOS), float)

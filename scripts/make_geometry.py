@@ -21,6 +21,7 @@ import commerce as cm
 import props as pr
 import junctions as jc
 import network
+import water as eau_mod
 from common import transformers, load_json, save_json
 
 STEP = 5.0          # m entre deux stations le long de la route
@@ -1701,34 +1702,13 @@ def main():
             hh_ = float(ROADH[ie_]) - 0.05 - zg_
             if hh_ > 0.3:
                 A("beton").add(*ex3d.box(c_[0], c_[1], zg_, ge_ + math.pi / 2, ROAD_HALF + 1.0, 0.6, hh_, 3.0))
-    n_riv = 0
-    for ln_, hw_, dp_, wt_ in rivers:
-        smp_ = np.array([ln_.interpolate(s_).coords[0] for s_ in np.arange(0, ln_.length, 4.0)] + [ln_.coords[-1]])
-        ok_ = shapely.contains_xy(corridor, smp_[:, 0], smp_[:, 1])
-        run_ = []
-        for q_, g_ in list(zip(smp_, ok_)) + [(None, False)]:
-            if g_:
-                run_.append(q_)
-                continue
-            if len(run_) >= 2:
-                r_ = np.array(run_)
-                lev_ = terrain_h(r_[:, 0], r_[:, 1], carve=False) - 0.45 * dp_
-                lev_ = gaussian_filter1d(lev_, 3, mode="nearest")
-                tg_ = np.gradient(r_, axis=0)
-                tg_ /= np.maximum(np.hypot(tg_[:, 0], tg_[:, 1]), 1e-9)[:, None]
-                nn_ = np.column_stack([-tg_[:, 1], tg_[:, 0]])
-                wv_ = (hw_ + 0.5) * (1.0 + 0.28 * np.sin(np.arange(len(r_)) * 0.45 + float(ln_.coords[0][0]) * 0.13))
-                L_ = r_[:, None, :] + nn_[:, None, :] * np.stack([-wv_, wv_], 1)[:, :, None]
-                Vv_ = np.stack([L_[..., 0], L_[..., 1], np.repeat(lev_[:, None], 2, axis=1)], -1).reshape(-1, 3)
-                sd2_ = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(r_, axis=0).T))])
-                UVv_ = np.stack([np.tile([0.0, 1.0], (len(r_), 1)), np.repeat((sd2_ / 8.0)[:, None], 2, axis=1)], -1).reshape(-1, 2)
-                kk_ = np.arange(len(r_) - 1)
-                Fv_ = np.concatenate([np.stack([2 * kk_, 2 * kk_ + 2, 2 * kk_ + 3], 1), np.stack([2 * kk_, 2 * kk_ + 3, 2 * kk_ + 1], 1)], 0)
-                Fv_ = orient_faces(Vv_, Fv_, np.array([0.0, 0.0, 1.0]))
-                A("water_surface").add(Vv_, UVv_, Fv_)
-                n_riv += 1
-            run_ = []
-    print(f"surfaces d'eau : {n_riv}", flush=True)
+    water_, cuts_ = eau_mod.build(U_water, rivers, P[:, :2], ROADH, ROAD_HALF, terrain_h, corridor, U_minor)
+    for mat_, _, V_, UV_, F_ in water_:
+        KIND[mat_] = "DECOR"
+        A(mat_).add(V_, UV_, F_)
+    with open(f"{W}/water_cut.json", "w") as f_:
+        json.dump(cuts_, f_)
+    print(f"surfaces d'eau a niveau : {sum(1 for m_ in water_ if m_[0] == 'water')}", flush=True)
 
     # ------------------------------------------------------------------ details de bord de route
     # rochers 3D, plaques d'egout / grilles, petites marches en beton, arches sous les ponts
@@ -1931,30 +1911,6 @@ def main():
             KIND["diguette"] = "DECOR"
             A("diguette").add(V_, UV_.reshape(-1, 2), F_)
         print(f"rizieres : {len(Q4)} parcelles ({len(flooded)} en eau), {len(dikes)} diguettes", flush=True)
-    # ---- etangs : contour lisse (au lieu des mailles du sol) et berge en terre --------------------------
-    if ponds_ is not None:
-        pond_ = ponds_
-        pond_ = pond_.buffer(6.0, 8).buffer(-9.0, 8).buffer(3.0, 8)
-        pond_ = pond_.difference(shapely.LineString(P[:, :2]).buffer(SHOULDER + 1.0))
-        if U_minor is not None:
-            pond_ = pond_.difference(U_minor)
-        for _, _, V_, UV_, F_ in network.surface("water", pond_, lambda Q_: terrain_h(Q_[:, 0], Q_[:, 1]), 0.12, 10.0, size=10.0):
-            KIND["water"] = "DECOR"
-            A("water").add(V_, UV_, F_)
-        for g_ in network.parts(pond_):
-            for rg_ in [g_.exterior] + list(g_.interiors):
-                R_ = shapely.get_coordinates(shapely.segmentize(rg_, 2.0))
-                if len(R_) < 4:
-                    continue
-                _, nn_ = network.normals(R_)
-                z_ = terrain_h(R_[:, 0], R_[:, 1])
-                s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(R_, axis=0).T))] / 2.0
-                prof_ = ((-0.9, -0.02, 0.0), (-0.3, 0.32, 0.3), (0.3, 0.32, 0.7), (0.9, -0.02, 1.0))
-                for (o0_, h0_, u0_), (o1_, h1_, u1_) in zip(prof_[:-1], prof_[1:]):
-                    for _, _, V_, UV_, F_ in network.strip("diguette", R_ + nn_ * o0_, R_ + nn_ * o1_, z_ + h0_, z_ + h1_,
-                                                           u0_, u1_, s_, np.ones(len(R_) - 1, bool)):
-                        KIND["diguette"] = "DECOR"
-                        A("diguette").add(V_, UV_, F_)
     dike_tree = shapely.STRtree(dikes) if dikes else None
     water_tree = shapely.STRtree(flooded) if flooded else None
 

@@ -89,7 +89,7 @@ def _cut(d, cells, tree, zmax=None):
     return int(drop.sum())
 
 
-def clean(data, origin, main_xy, half, pads=(), keep=None):
+def clean(data, origin, main_xy, half, pads=(), keep=None, water=()):
     """data : maillages du troncon (repere local). pads : [(contour monde, z)] des stations. keep : surface locale a preserver."""
     for k in [k for k, d in data.items() if not k.startswith("gare:") and (d.get("alias") or k.split("#")[0]) == "ligne"]:
         del data[k]
@@ -123,6 +123,17 @@ def clean(data, origin, main_xy, half, pads=(), keep=None):
         kerb = base == "bordure" or (base == "beton" and k in ("beton#detail", "beton#rb"))
         if d.get("f") and not k.startswith("gare:") and (base in ("trottoir", "road_edge") or kerb):      # la gare reste telle quelle
             n += _cut(d, cells, tree)
+    if water:                                                   # sol decoupe sous les plans d'eau (il les percait)
+        ws = [shapely.Polygon(np.array(r) - (ox, oy)) for r in water]
+        pts = [np.array(d["v"]).reshape(-1, 3)[:, :2] for d in data.values() if d.get("f")]
+        if pts:
+            lo, hi = np.min([p.min(0) for p in pts], 0), np.max([p.max(0) for p in pts], 0)
+            ws = [p for p in ws if p.bounds[2] > lo[0] and p.bounds[0] < hi[0] and p.bounds[3] > lo[1] and p.bounds[1] < hi[1]]
+        if ws:
+            t = shapely.STRtree(ws)
+            for k, d in data.items():
+                if d.get("f") and not k.startswith("gare:") and (d.get("alias") or k.split("#")[0]) in GROUND and not k.startswith("diguette"):
+                    n += _cut(d, ws, t)
     for ring, z in pads:
         cs = _cells(shapely.Polygon(np.array(ring) - (ox, oy)))
         t = shapely.STRtree(cs)
