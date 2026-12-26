@@ -150,6 +150,20 @@ def _outside_pieces(f, V, UV, mask):
     return out
 
 
+def _asphalt(path):
+    """Les cases « herbe » des atlas de la gare deviennent du goudron (stationnements)."""
+    import tempfile
+    from PIL import Image
+    im = np.array(Image.open(path).convert("RGB"), float)
+    r, g, b = im[..., 0], im[..., 1], im[..., 2]
+    green = (g > b + 18) & (r < g + 60)
+    tar = 72 + np.random.default_rng(3).normal(0, 7, r.shape)
+    im[green] = np.stack([tar, tar, tar + 2], -1)[green]
+    out = os.path.join(tempfile.gettempdir(), "gare_" + os.path.basename(path))
+    Image.fromarray(np.clip(im, 0, 255).astype(np.uint8)).save(out)
+    return out
+
+
 class Gare:
     def __init__(self, R, ox, oy, rot_deg=0.0, gare_xy=None, rb=None):
         """R : route (x, y, z, km) ; gare_xy : position REELLE de la gare (meme repere que R). Sortie dans le repere tuile (origine = R[0])."""
@@ -431,7 +445,7 @@ class Gare:
             if not isinstance(d, dict) or "f" not in d or "v" not in d:
                 continue
             base_mat = mat.split("#")[0]
-            is_road = base_mat.startswith("road_") or base_mat in ("track", "ligne")
+            is_road = base_mat.startswith("road_") or base_mat in ("track", "ligne", "zebra")
             mt = rmt if is_road else full_mt
             V = np.array(d["v"], float).reshape(-1, 3)
             F = np.array(d["f"], int).reshape(-1, 3)
@@ -449,7 +463,7 @@ class Gare:
                 if drop.any():
                     d["f"] = F[~drop].ravel().tolist()
                     n += int(drop.sum())
-                if base_mat == "ligne":
+                if base_mat == "zebra":
                     d["v"] = np.round(self._level(V, dx, dy, 0.06), 4).ravel().tolist()
                 continue
             UV = np.array(d["uv"], float).reshape(-1, 2)
@@ -458,7 +472,7 @@ class Gare:
             hit = shapely.intersects(mt, polys)
             if not hit.any():
                 if is_road:
-                    d["v"] = np.round(self._level(V, dx, dy, 0.06 if base_mat == "ligne" else 0.02), 4).ravel().tolist()
+                    d["v"] = np.round(self._level(V, dx, dy, 0.06 if base_mat == "zebra" else 0.02), 4).ravel().tolist()
                 elif base_mat != "trottoir":
                     d["v"] = np.round(self._under(V, dx, dy), 4).ravel().tolist()
                 continue
@@ -477,7 +491,7 @@ class Gare:
                 V, UV = np.vstack([V] + newV), np.vstack([UV] + newUV)
                 keep = np.vstack([keep] + newF)
             if is_road:
-                V = self._level(V, dx, dy, 0.06 if base_mat == "ligne" else 0.02)
+                V = self._level(V, dx, dy, 0.06 if base_mat == "zebra" else 0.02)
             else:
                 dist, j = self.etree.query(V[:, :2] + (dx, dy))
                 w = np.clip((BLEND - dist) / (BLEND - 0.3), 0.0, 1.0)
@@ -559,7 +573,7 @@ class Gare:
                 F += q + [f_[::-1] for f_ in q]                               # visible des deux cotes
             return mesh(mat, "SOLID", V, UV, F)
 
-        tot = surface("road_main", "GND", self.rbpoly, 0.01, 8.4, 28.0)
+        tot = surface("road_plain", "GND", self.rbpoly, 0.01, 4.2, 4.2)
         tot += surface("trottoir", "GND", self.shoulder, 0.02, 3.0, 3.0)
         tot += surface("grass", "GND", self.fill, -0.02, 4.0, 4.0)
         bound = self.mask_poly.boundary
@@ -585,7 +599,7 @@ class Gare:
             north = self.warp(np.c_[_resample(np.array(AXIS_M, float), 2.0), np.full(len(_resample(np.array(AXIS_M, float), 2.0)), RB_Z)])
             arms.append((north[:, :2], 2 * ROAD_HALF))
             for mat, kind, V, UV, F in jc.roundabout(self.rbc, RB_OUT, RB_IN, arms, lambda Q: self.height(Q) + 0.01):
-                tot += mesh(mat, "GND" if mat == "road_main" else kind, V, UV, F)
+                tot += mesh(mat, "GND" if mat in ("road_main", "road_plain") else kind, V, UV, F)
         return tot
 
     def lane(self, pts):
@@ -612,9 +626,15 @@ class Gare:
             V, UV, F = V[used], UV[used], inv.reshape(-1, 3)
             if self.mirror:
                 F = F[:, ::-1].copy()
+            paint = np.isin(np.array(mns)[fm], ("gnd03", "mat03"))          # lignes et fleches peintes : retirees
+            F, fm = F[~paint], fm[~paint]
+            if not len(F):
+                continue
             names = [PREFIX + m for m in mns]
             for m in mns:
                 tex[PREFIX + m] = os.path.join(DIR, m + ".png")
+                if m in ("gnd05", "mat05", "gnd07", "mat07"):
+                    tex[PREFIX + m] = _asphalt(tex[PREFIX + m])
             out.append((name, V, UV, F, fm, names))
         try:
             veh = self.vehicles()

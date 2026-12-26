@@ -329,6 +329,7 @@ def finish_assets():
     pl.save(f"{OUT}/plaque_egout.jpg", quality=90)
     solid("cable", (28, 28, 30), 8)
     solid("ligne", (232, 232, 226), 8)
+    solid("zebra", (232, 232, 226), 8)
     try:
         lat = Image.open(f"{OUT}/laterite.jpg").convert("RGB")
         ImageEnhance.Brightness(ImageEnhance.Color(lat).enhance(0.8)).enhance(0.95).save(f"{OUT}/falaise.jpg", quality=84)

@@ -24,7 +24,7 @@ MAX_TREES = 10**9        # arbres (T/P) sur toute la carte
 MAX_UNDER = 10**9       # buissons + herbe sur toute la carte (herbe dense au bord des routes)
 
 KEY = {"grass": "herbe", "laterite": "laterite", "rock": "roche", "forest": "sol_foret", "paddy": "riziere",
-       "mud": "boue", "water": "eau", "shoulder": "bord", "road_main": "route", "road_minor": "route_sec", "road_edge": "bord_route", "road_plain": "route_unie",
+       "mud": "boue", "water": "eau", "shoulder": "bord", "road_main": "route", "road_minor": "route_sec", "road_edge": "bord_route", "road_plain": "route_unie", "zebra": "passage",
        "track": "piste", "wall_white": "mur_blanc", "wall_ochre": "mur_ocre", "wall_pink": "mur_rose",
        "wall_brick": "mur_brique", "wall_green": "mur_vert", "roof_tile": "toit_tuile", "roof_tin": "toit_tole",
        "wall_terre": "mur_terre", "roof_thatch": "toit_chaume", "roof_leaf": "toit_feuille", "roof_tin_red": "toit_tole_rouge", "roof_tin_green": "toit_tole_verte", "roof_tin_blue": "toit_tole_bleue", "wall_blue": "mur_bleu", "wall_yellow": "mur_jaune", "wall_parpaing": "mur_parpaing", "wall_wood": "mur_bois", "wall_bamboo": "mur_bambou", "road_pave": "pave", "roof_tile_grey": "toit_tuile_grise", "roof_tin_rust": "toit_tole_rouillee",
@@ -223,6 +223,11 @@ def main():
             print(f"troncon {ti}: collision au sol dans {COLLISION_M:g} m de la route ({nfar} triangles lointains sans collision)", flush=True)
         if GARE is not None and ti == man["tiles"][0]["index"]:
             print(f"troncon {ti}: rond-point et jonctions de la gare, {GARE.inject(data, tx - ox, ty - oy)} triangles", flush=True)
+        import declutter as _dc
+        import shapely as _sh
+        pads_ = json.load(open(f"{W}/pads.json")) if os.path.exists(f"{W}/pads.json") else []
+        keep_ = _sh.affinity.translate(GARE.island, -(tx - ox), -(ty - oy)) if GARE is not None and GARE.rbc is not None else None
+        print(f"troncon {ti}: {_dc.clean(data, (tx, ty), R[:, :2], 4.2, pads_, keep_)} triangles retires de la chaussee et des stations", flush=True)
         objects, vcount = [], 0          # objets en cours
         cur_parts, cur_v, cur_f = [], 0, 0
         out_objs = []

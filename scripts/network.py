@@ -223,25 +223,14 @@ def build(segs, rbs, main, mainz, half, terrain_h, in_town):
             if d[j] - d[i] < 7.0 or near_rb(p0[None], 16.0)[0] or any(np.hypot(*(p0 - x)) < 8 for x in done):
                 continue
             done.append(p0)
-            n = np.array([-u[1], u[0]])                       # voie entrante = a gauche en s'eloignant
+            if not in_town(p0[None])[0]:                      # seuls les passages pietons sont peints (en ville)
+                continue
+            n = np.array([-u[1], u[0]])
             at = lambda a, o: tuple(p0 + u * a + n * o)
             h2 = s["wd"] / 2
-            paint = [Polygon([at(1.0, o), at(1.0, min(o + 0.6, h2 - 0.2)), at(1.35, min(o + 0.6, h2 - 0.2)), at(1.35, o)])
-                     for o in np.arange(0.25, h2 - 0.5, 1.0)]
-            paint.append(Polygon([at(5.0, h2 / 2 - 0.55), at(5.0, h2 / 2 + 0.55), at(3.1, h2 / 2)]))
-            if s["wd"] >= 5.5 and len(q) and q[-1] > 26:
-                tear = Polygon([at(2.2, -0.75), at(3.0, -1.05), at(10.0, -0.12), at(10.0, 0.12), at(3.0, 1.05), at(2.2, 0.75)])
-                out += surface("beton", tear, height, 0.12, 2.0)
-                out += jc._kerb(tear.exterior, height, 0.0, 0.12)
-                wedge = Polygon([at(10.3, -0.12), at(17.0, -0.55), at(17.0, 0.55), at(10.3, 0.12)])
-                stripes = shapely.union_all([Polygon([at(a, -0.8), at(a + 0.45, -0.8), at(a + 1.25, 0.8), at(a + 0.8, 0.8)])
-                                             for a in np.arange(9.8, 17.0, 1.2)])
-                paint += [wedge.intersection(stripes), wedge.exterior.buffer(0.06)]
-            if in_town(p0[None])[0]:
-                paint += [Polygon([at(7.0, o), at(7.0, o + 0.45), at(9.4, o + 0.45), at(9.4, o)])
-                          for o in np.arange(-h2 + 0.35, h2 - 0.5, 0.95) if abs(o + 0.22) > 1.2]
-            for g in paint:
-                out += surface("ligne", g, height, 0.035, 1.0, "DETAIL")
+            for o in np.arange(-h2 + 0.35, h2 - 0.5, 0.95):
+                out += surface("zebra", Polygon([at(7.0, o), at(7.0, o + 0.45), at(9.4, o + 0.45), at(9.4, o)]),
+                               height, 0.035, 1.0, "DETAIL")
 
     # ---- trafic : une voie par sens sur les routes goudronnees, sens anti-horaire sur les ronds-points ---
     traffic = []

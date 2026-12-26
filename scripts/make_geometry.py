@@ -32,7 +32,7 @@ OFFS_POS = [ROAD_HALF, ROAD_HALF + 0.3, SHOULDER, 6.4, 7.8, 9.3, 11, 15, 20, 27,
 # TILE_SCALE (env, defaut 1.0) les multiplie ; 1.6 redonne a peu pres l'ancien rendu.
 _TS = float(os.environ.get("TILE_SCALE", "1.0"))
 TEXM = {k: v * _TS for k, v in {"grass": 4.5, "laterite": 3.5, "rock": 4.5, "forest": 4.0, "paddy": 3.5, "mud": 3.0, "water": 10, "shoulder": 2.4, "falaise": 5.0}.items()}
-KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND", "road_gravel": "GND", "road_beton": "GND", "road_terre": "GND", "road_edge": "GND", "road_plain": "GND"}
+KIND = {"road_main": "GND", "road_minor": "GND", "road_pave": "GND", "track": "GND", "road_gravel": "GND", "road_beton": "GND", "road_terre": "GND", "road_edge": "GND", "road_plain": "GND", "zebra": "DETAIL"}
 for _m in TEXM:
     KIND[_m] = "GND"
 KIND.update(cm.KIND_HINT)
@@ -783,12 +783,12 @@ def main():
         return np.array([len(v) >= 6 for v in bc_tree.query_ball_point(Q, 60.0)], bool)
     meshes_, side_poly, traffic_, net_h = network.build(segs, rbs, P, ROADH, ROAD_HALF, terrain_h, in_town)
     for mat_, kind_, V_, UV_, F_ in meshes_:
-        key_ = mat_ if kind_ == KIND.get(mat_) or mat_ == "ligne" else mat_ + "#" + kind_.lower()
+        key_ = mat_ if kind_ == KIND.get(mat_) or mat_ == "zebra" else mat_ + "#" + kind_.lower()
         KIND[key_] = kind_
         A(key_).add(V_, UV_, F_)
     for c_, ro_, ri_ in rbs:                                  # ilots d'entree et peinture des ronds-points
         for mat_, kind_, V_, UV_, F_ in jc.roundabout(c_, ro_, ri_, arm_lines, net_h, paint_only=True):
-            key_ = mat_ if mat_ == "ligne" else mat_ + "#rb"
+            key_ = mat_ if mat_ == "zebra" else mat_ + "#rb"
             KIND[key_] = "DETAIL"
             A(key_).add(V_, UV_, F_)
     with open(f"{W}/traffic.json", "w") as f_:
@@ -959,6 +959,8 @@ def main():
     STN_EDGE = 1.8                                    # m entre le bord de la chaussee et le bord de la bretelle (commerce.station)
     STN_OFF = ROAD_HALF + STN_EDGE                    # distance axe de la route -> origine locale de la station (collee a la route)
 
+    pads = []
+
     def place_station(fx_, fy_, i_, dist_):
         """Station-service COLLEE A LA ROUTE (commerce.station) : bretelles en goudron (meme texture que la chaussee) qui raccordent
         le bord de la route a la piste, dalle sous l'auvent, pompes, boutique vitree, atelier, pylone de prix, murs."""
@@ -976,6 +978,7 @@ def main():
         cor_ = [pos_ + ax_s * a_ + bx_s * b_ for a_, b_ in ((fa0_, fb0_), (fa1_, fb0_), (fa1_, fb1_), (fa0_, fb1_))]
         occupied.append(Polygon(cor_).buffer(1.0))
         placed_f.append((fx_, fy_))
+        pads.append(([(pos_ + ax_s * a_ + bx_s * b_).tolist() for a_, b_ in ((-18, -24.5), (18, -24.5), (18, 0), (-18, 0))], zz_))
 
     for fx_, fy_ in fuel_xy:
         if any(np.hypot(fx_ - a_, fy_ - b_) < 40 for a_, b_ in placed_f):
@@ -1039,6 +1042,8 @@ def main():
                 A("roof_tin").add(*rf_)
                 A("pole").add(*bd_)
                 n_bus += 1
+    with open(f"{W}/pads.json", "w") as f_:
+        json.dump(pads, f_)
     print(f"stations-service : {len(placed_f)} (OSM {n_osm_f}, ajoutees {len(placed_f) - n_osm_f}), abribus : {n_bus}", flush=True)
     occ_tree = shapely.STRtree(occupied) if occupied else None
     exist_xy = np.array(house_centers) if house_centers else np.zeros((0, 2))
@@ -1272,7 +1277,7 @@ def main():
             if d_ < 8 and i_ > 2:
                 for j_ in range(-3, 4):
                     q_ = P[i_] + N[i_] * j_ * 1.0
-                    A("ligne").add(*ex3d.box(q_[0], q_[1], ROADH[i_] + 0.0, float(heading[i_]), 1.5, 0.25, 0.03, 1.0))
+                    A("zebra").add(*ex3d.box(q_[0], q_[1], ROADH[i_] + 0.0, float(heading[i_]), 1.5, 0.25, 0.03, 1.0))
                 n_zeb += 1
     print(f"lampadaires : {len(lamps_)}, passages pietons : {n_zeb}", flush=True)
 

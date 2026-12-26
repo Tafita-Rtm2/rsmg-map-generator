@@ -119,7 +119,7 @@ def roundabout(c, r_out, r_in, arms, height, paint_only=False):
     hole = centre.buffer(r_in, 48)
     # anneau + angles d'une seule piece, au-dessus des bouts de routes OSM qui debordent sur l'anneau
     top = shapely.union_all([smooth.difference(body), smooth.intersection(centre.buffer(r_out + 4.0, 48))]).difference(hole)
-    meshes = _surface("road_main", top, height, 0.035, 8.0)
+    meshes = _surface("road_plain", top, height, 0.035, 4.2)
     walk = smooth.buffer(2.0, 16).difference(smooth).intersection(centre.buffer(r_out + REACH - 2.0, 48)).difference(roads)
     meshes += _surface("trottoir", walk, height, 0.12, 3.0)
     edge = smooth.exterior if smooth.geom_type == "Polygon" else max(smooth.geoms, key=lambda g: g.area).exterior
@@ -131,23 +131,8 @@ def roundabout(c, r_out, r_in, arms, height, paint_only=False):
         n = np.array([-u[1], u[0]])                        # gauche en regardant vers l'exterieur = voie ENTRANTE (conduite a droite)
         at = lambda s, o: tuple(p0 + u * s + n * o)
         half = wd / 2
-        isl = 0.0
-        if wd >= 6.0:
-            isl = min(1.3, wd * 0.17)
-            tear = Polygon([at(1.6, -isl * 0.7), at(2.4, -isl), at(9.5, -0.15), at(9.5, 0.15), at(2.4, isl), at(1.6, isl * 0.7)])
-            meshes += _surface("beton", tear, height, 0.16, 2.0)
-            meshes += _kerb(tear.exterior, height, 0.0, 0.16)
-        for o in np.arange(isl + 0.3, half - 0.3, 1.0):     # « cedez le passage » : pointilles au bord de l'anneau
-            paint.append(Polygon([at(0.5, o), at(0.5, min(o + 0.6, half)), at(0.85, min(o + 0.6, half)), at(0.85, o)]))
-        m = (isl + half) / 2
-        paint.append(Polygon([at(4.8, m - 0.6), at(4.8, m + 0.6), at(3.0, m)]))
-        for o in np.arange(-half + 0.45, half - 0.4, 0.95):  # passage pieton
+        for o in np.arange(-half + 0.45, half - 0.4, 0.95):  # passage pieton (seul marquage conserve)
             paint.append(Polygon([at(10.5, o), at(10.5, o + 0.5), at(13.0, o + 0.5), at(13.0, o)]))
-    for r in (r_out - 0.45,):                              # rive exterieure en pointilles, interieure continue
-        circ = centre.buffer(r, 64).exterior
-        dashes = shapely.union_all([shapely.line_interpolate_point(circ, t).buffer(0.75) for t in np.arange(0, circ.length, 3.2)])
-        paint.append(circ.buffer(0.07).intersection(dashes))
-    paint.append(centre.buffer(r_in + 0.45, 64).exterior.buffer(0.08))
     for g in paint:
-        meshes += _surface("ligne", g, height, 0.07, 1.0)
+        meshes += _surface("zebra", g, height, 0.07, 1.0)
     return meshes
