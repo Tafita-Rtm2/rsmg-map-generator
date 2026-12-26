@@ -64,14 +64,6 @@ def fix_collisions(files, centre):
                         res.append(subset(name, o, ~m))
                     continue
             elif name.startswith(("_gencol_gnd", "_gencol_mat")) and any(n.startswith("gare_") for n in names):
-                # rampes du modele tournees a l'envers (sans collision -> les voitures passaient au travers) : retournees
-                nz, zc = normals_z(o), V[F][:, :, 2].mean(1)
-                flip = (nz < -0.6) & (zc > centre[2] - 6.0) & (zc < centre[2] + 8.0) & ((nz > -0.998) | (zc < centre[2] + 1.5))
-                if flip.any():
-                    stats["rampes_retournees"] += int(flip.sum())
-                    F = F.copy()
-                    F[flip] = F[flip][:, ::-1]
-                    o = [name, V, UV, F, fm, names]
                 m = normals_z(o) > 0.6
                 if m.any():
                     stats["surfaces_roulantes_gare"] += int(m.sum())
@@ -91,6 +83,137 @@ def fix_collisions(files, centre):
 
 
 # ---------------------------------------------------------------- depart dans la cour
+def rebuild_ramps(files, floor):
+    """Les deux rampes du modele ne sont que 2 triangles geants : le jeu les manque quand on arrive par le bas.
+    On les remplace par des rampes finement decoupees (0,5 x 1 m), entree douce, asphalte, sans plancher dessous."""
+    import shapely
+    from declutter import _cut, _cells
+    loaded = {f: load(f) for f in files}
+    found = []                                                   # [sommets uniques] de chaque rampe
+    for mats, objs in loaded.values():
+        for o in objs:
+            if "vehic" in o[0]:
+                continue
+            V, F, fm, names = o[1], o[3], o[4], o[5]
+            T = V[F]
+            n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+            a = np.linalg.norm(n, axis=1) / 2
+            nz = np.abs(n[:, 2]) / (2 * a + 1e-12)
+            z0, z1 = T[:, :, 2].min(1), T[:, :, 2].max(1)
+            gare = np.array([names[i].startswith("gare_gnd05") for i in fm], bool)
+            for t in T[gare & (nz > 0.9) & (nz < 0.996) & (a > 40) & (z1 - z0 > 2.5) & (np.abs(z0 - floor) < 0.7)]:
+                for r in found:
+                    d = np.linalg.norm(t[:, None] - np.array(r)[None], axis=2).min(1)
+                    if (d < 0.2).sum() >= 2:
+                        r.extend(v for v, dd in zip(t, d) if dd >= 0.2)
+                        break
+                else:
+                    found.append(list(t))
+    ramps = [np.array(r) for r in found if len(r) == 4]
+    if not ramps:
+        return 0
+
+    frames, news = [], []
+    for R in ramps:
+        order = np.argsort(R[:, 2])
+        lo, hi = R[order[:2]], R[order[2:]]
+        across = lo[1, :2] - lo[0, :2]
+        if np.dot(hi[1, :2] - hi[0, :2], across) < 0:
+            hi = hi[::-1]
+        up = hi.mean(0) - lo.mean(0)
+        length = float(np.hypot(*up[:2]))
+        ns, nt = int(length / 0.5) + 1, int(np.hypot(*across) / 1.0) + 1
+        s_ = np.r_[-1.2 / length, -0.6 / length, np.linspace(0, 1, ns)]     # 1,2 m d'amorce a plat dans la cour
+        t_ = np.linspace(0, 1, nt + 1)
+        zl, zh = float(lo[:, 2].mean()), float(hi[:, 2].mean())
+        u = np.clip(s_, 0, 1)
+        k = 0.12                                                  # pied de rampe arrondi
+        prof = np.where(u < k, u * u / (2 * k), u - k / 2) / (1 - k / 2)
+        # hauteur reelle du sol juste devant le pied de la rampe
+        foot = lo[:, :2].mean(0) - up[:2] / length * 0.8
+        start = None
+        for _, objs in loaded.values():
+            for o in objs:
+                if not o[0].startswith("_gencol_ground"):
+                    continue
+                T = o[1][o[3]]
+                p0, p1, p2 = T[:, 0], T[:, 1], T[:, 2]
+                d = (p1[:, 1] - p2[:, 1]) * (p0[:, 0] - p2[:, 0]) + (p2[:, 0] - p1[:, 0]) * (p0[:, 1] - p2[:, 1])
+                ok = np.abs(d) > 1e-6
+                d = np.where(ok, d, 1.0)
+                l1 = ((p1[:, 1] - p2[:, 1]) * (foot[0] - p2[:, 0]) + (p2[:, 0] - p1[:, 0]) * (foot[1] - p2[:, 1])) / d
+                l2 = ((p2[:, 1] - p0[:, 1]) * (foot[0] - p2[:, 0]) + (p0[:, 0] - p2[:, 0]) * (foot[1] - p2[:, 1])) / d
+                hit = ok & (l1 >= 0) & (l2 >= 0) & (l1 + l2 <= 1)
+                z_ = l1[hit] * p0[hit, 2] + l2[hit] * p1[hit, 2] + (1 - l1[hit] - l2[hit]) * p2[hit, 2]
+                z_ = z_[np.abs(z_ - floor) < 0.8]
+                if len(z_):
+                    start = float(z_.max()) if start is None else max(start, float(z_.max()))
+        start = floor if start is None else start
+        z = start + (zh - start) * prof + np.where(s_ < -0.9 / length, -0.02, 0.0)
+        A = lo[0, :2] + across * t_[:, None]                      # bas
+        B = hi[0, :2] + (hi[1, :2] - hi[0, :2]) * t_[:, None]     # haut
+        XY = A[None] + (B - A)[None] * s_[:, None, None]
+        Z = np.repeat(z[:, None], nt + 1, axis=1) + 0.01
+        V = np.dstack([XY, Z]).reshape(-1, 3)
+        w = nt + 1
+        a_ = (np.arange(nt)[None, :] + w * np.arange(len(s_) - 1)[:, None]).ravel()
+        F = np.concatenate([np.stack([a_, a_ + 1, a_ + w + 1], 1), np.stack([a_, a_ + w + 1, a_ + w], 1)])
+        e1, e2 = V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]
+        down = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0] < 0
+        F[down] = F[down][:, ::-1]
+        news.append((V, V[:, :2] / 4.2, F))
+        quad = shapely.Polygon([lo[0, :2], lo[1, :2], hi[1, :2], hi[0, :2]])
+        frames.append((R, quad, lo[:, :2].mean(0), up[:2] / length, length, start, zh))
+
+    for f, (mats, objs) in loaded.items():
+        changed = False
+        for k, o in enumerate(objs):
+            name, V, UV, F, fm, names = o
+            if "vehic" in name or UV is None:
+                continue
+            T = V[F]
+            drop = np.zeros(len(F), bool)
+            for R, quad, *_ in frames:                            # anciens triangles de la rampe (les deux sens)
+                d = np.linalg.norm(T[:, :, None] - R[None, None], axis=3).min(2)
+                drop |= (d < 0.2).all(1)
+            if drop.any():
+                F, fm, changed = F[~drop], fm[~drop], True
+            if name.startswith("_gencol_ground"):                 # plancher de la cour sous la rampe : decoupe
+                parts = []
+                for m in np.unique(fm):
+                    d_ = {"v": V.ravel().tolist(), "f": F[fm == m].ravel().tolist(), "uv": UV.ravel().tolist()}
+                    n_cut = 0
+                    for R, quad, p0, dirv, length, fl, zh in frames:
+                        side = np.array([-dirv[1], dirv[0]]) * 30
+                        a0, a1 = p0 + dirv * 1.5, p0 + dirv * (length - 0.4)
+                        zone = quad.buffer(-0.15).intersection(shapely.Polygon([a0 - side, a0 + side, a1 + side, a1 - side]))
+                        cs = _cells(zone)
+                        n_cut += _cut(d_, cs, shapely.STRtree(cs), zmax=fl + 0.3)
+                    V2 = np.array(d_["v"]).reshape(-1, 3)
+                    UV2 = np.array(d_["uv"]).reshape(-1, 2)
+                    F2 = np.array(d_["f"], int).reshape(-1, 3)
+                    parts.append((V2, UV2, F2, m))
+                    changed = changed or n_cut > 0
+                if parts:
+                    off, Vs, UVs, Fs, Ms = 0, [], [], [], []
+                    for V2, UV2, F2, m in parts:
+                        used, inv = np.unique(F2.ravel(), return_inverse=True)
+                        Vs.append(V2[used]); UVs.append(UV2[used]); Fs.append(inv.reshape(-1, 3) + off)
+                        Ms.append(np.full(len(F2), m)); off += len(used)
+                    V, UV, F, fm = np.vstack(Vs), np.vstack(UVs), np.vstack(Fs), np.concatenate(Ms)
+            objs[k] = [name, V, UV, F, fm, names]
+        if f.endswith("_90.3ds"):
+            for i, (V, UV, F) in enumerate(news):
+                objs.append([f"_gencol_ground_rampe_{i}", V, UV, F, np.zeros(len(F), int), ["route_unie"]])
+            changed = True
+        if changed:
+            allm = list(mats)
+            for o in objs:
+                allm += [n for n in o[5] if n not in allm]
+            open(f, "wb").write(write3ds(allm, [tuple(o) for o in objs]))
+    return len(ramps)
+
+
 def grid(files, centre, R=170):
     N = 2 * R
     floor = collections.defaultdict(list)          # (i, j) -> [(z, matiere)]
@@ -157,8 +280,8 @@ def find_spawn(files, centre, face=None):
         return max((z for z, _ in floor.get(c, []) if z < yard + 12), default=None)
 
     def free(c):
-        for di in range(-5, 6, 2):
-            for dj in range(-5, 6, 2):
+        for di in range(-7, 8, 2):
+            for dj in range(-7, 8, 2):
                 d = (c[0] + di, c[1] + dj)
                 z = top(d)
                 if z is None or abs(z - yard) > 0.7 or any(a < yard + 3 and b > yard + 0.6 for a, b in wall.get(d, [])):
@@ -203,7 +326,7 @@ def find_spawn(files, centre, face=None):
             a = p[min(15, len(p) - 1)]
             x, y = c[0] + x0 + 0.5, c[1] + y0 + 0.5
             cap = math.degrees(math.atan2(a[0] - c[0], -(a[1] - c[1])))
-            return x, y, top(c), cap if face is None else face, len(p)      # regarde le batiment de la gare
+            return x, y, top(c), cap if face is None else face, len(p)
         tried += 1
         if tried > 25:
             break
@@ -250,9 +373,6 @@ def sharpen_textures(map_dir):
         base = os.path.basename(f)[5:-4]                  # gndNN / matNN partagent la meme image
         src = os.path.join(HERE, "..", "assets", "gare_hd", f"gnd{base[3:]}.png")
         if base[:3] in ("gnd", "mat") and os.path.exists(src):
-            if base[3:] in ("05", "07"):                  # cases « herbe » -> goudron (stationnements)
-                from gare import _asphalt
-                src = _asphalt(src)
             shutil.copyfile(src, f)
             n += 1
     return n
@@ -268,6 +388,7 @@ def main(map_dir):
     sp = open(f"{map_dir}/spawnpoints.txt").read().split("Depart ")[-1].split()
     centre = np.array([float(sp[0]), -float(sp[2]), float(sp[1])])
     print("collisions :", dict(fix_collisions(files, centre)), flush=True)
+    print("rampes de la gare reconstruites :", rebuild_ramps(files, centre[2] - 0.8), flush=True)
     near = [f for f in files if os.path.basename(f).startswith(("part_c00", "part_c01"))]
     s = find_spawn(near, centre, float(sp[3]) if len(sp) > 3 else None)
     if s:

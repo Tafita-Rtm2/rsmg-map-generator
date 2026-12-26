@@ -91,7 +91,7 @@ def _cut(d, cells, tree, zmax=None):
 
 def clean(data, origin, main_xy, half, pads=(), keep=None):
     """data : maillages du troncon (repere local). pads : [(contour monde, z)] des stations. keep : surface locale a preserver."""
-    for k in [k for k, d in data.items() if (d.get("alias") or k.split("#")[0]) == "ligne"]:
+    for k in [k for k, d in data.items() if not k.startswith("gare:") and (d.get("alias") or k.split("#")[0]) == "ligne"]:
         del data[k]
     ox, oy = origin
     # seulement la partie de la route principale qui traverse ce troncon (sinon 200 km recalcules a chaque troncon)
@@ -120,8 +120,8 @@ def clean(data, origin, main_xy, half, pads=(), keep=None):
     n = 0
     for k, d in data.items():
         base = d.get("alias") or k.split("#")[0]
-        kerb = base == "bordure" or (base == "beton" and (k in ("beton#detail", "beton#rb") or k.startswith("gare:")))
-        if d.get("f") and (base in ("trottoir", "road_edge") or kerb):
+        kerb = base == "bordure" or (base == "beton" and k in ("beton#detail", "beton#rb"))
+        if d.get("f") and not k.startswith("gare:") and (base in ("trottoir", "road_edge") or kerb):      # la gare reste telle quelle
             n += _cut(d, cells, tree)
     for ring, z in pads:
         cs = _cells(shapely.Polygon(np.array(ring) - (ox, oy)))

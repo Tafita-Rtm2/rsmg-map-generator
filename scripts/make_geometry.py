@@ -1876,6 +1876,8 @@ def main():
         for k_ in range(4):                                  # parcelle entiere hors route, maisons et eau
             X_ = Q4[:, k_]
             ok_ &= (tree.query(X_)[0] > SHOULDER + 2.5) & ~inside(U_build, X_[:, 0], X_[:, 1]) & ~inside(U_water, X_[:, 0], X_[:, 1])
+        if road.get("gare_xy"):                              # aucune riziere dans la gare ni autour
+            ok_ &= np.hypot(*(Q4.mean(1) - np.array(road["gare_xy"][:2], float)).T) > 420.0
         Q4 = Q4[ok_]
         polys_ = shapely.polygons(Q4)
         clear_ = np.ones(len(Q4), bool)
