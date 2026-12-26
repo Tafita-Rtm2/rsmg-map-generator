@@ -337,16 +337,28 @@ def finish_assets():
         print("falaise :", e)
 
 
+def _tone(a, sat, val):
+    """Desature (sat) et assombrit (val)."""
+    g = (a * (0.3, 0.59, 0.11)).sum(-1, keepdims=True)
+    return (g + (a - g) * sat) * val
+
+
 def blender_textures():
     """Textures de sol rendues avec Blender (assets/blender, voir bake_textures_blender.py) : remplacent les procedurales."""
     src = f"{ASSETS}/blender"
     small = min(SIZE, 1024)
     for name, mat in (("laterite", "laterite"), ("grass", "grass"), ("shoulder", "shoulder"), ("road_minor", "road_minor")):
-        Image.open(f"{src}/{name}.jpg").convert("RGB").resize((small, small), Image.LANCZOS).save(f"{OUT}/{mat}.jpg", quality=92)
+        im_ = Image.open(f"{src}/{name}.jpg").convert("RGB").resize((small, small), Image.LANCZOS)
+        a_ = np.array(im_, float)
+        if mat == "road_minor":
+            a_ = _tone(a_, 0.7, 0.68)
+        else:                                                   # herbe, terre, gravier : couleurs naturelles
+            a_ = _tone(a_, 0.62 if mat == "grass" else 0.72, 0.86)
+        save_rgb(mat, a_, 92)
 
     # chaussee : asphalte SEUL (ni bord, ni ligne, ni trou peint), repete 2 x 6 sur 8,4 m x 28 m
     tile = np.array(Image.open(f"{src}/road_main.jpg").convert("RGB").resize((512, 512), Image.LANCZOS), float)
-    Image.fromarray(np.clip(tile * 0.975, 0, 255).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS).save(f"{OUT}/road_plain.jpg", quality=92)
+    Image.fromarray(np.clip(_tone(tile, 0.5, 0.66), 0, 255).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS).save(f"{OUT}/road_plain.jpg", quality=92)
     W, H = 1024, 3072
     img = np.tile(tile, (6, 2, 1))
     mean = img.mean((0, 1))
@@ -356,8 +368,11 @@ def blender_textures():
     img *= (1 - 0.11 * wheel)[None, :, None]
     big = tnoise(H, 9)[:, :W]                                                       # variation large, casse la repetition
     img *= (0.92 + 0.16 * big)[..., None]
-    save_rgb("road_main", img, 92)
-    Image.open(f"{src}/road_edge.jpg").convert("RGB").save(f"{OUT}/road_edge.jpg", quality=92)
+    save_rgb("road_main", _tone(img, 0.5, 0.66), 92)
+    e_ = np.array(Image.open(f"{src}/road_edge.jpg").convert("RGB"), float)
+    u_ = np.arange(e_.shape[1]) / e_.shape[1]
+    tar_ = np.clip((0.22 - u_) / 0.08, 0, 1)[None, :, None]      # cote asphalte : meme noir que la chaussee
+    save_rgb("road_edge", _tone(e_, 0.5, 0.66) * tar_ + _tone(e_, 0.68, 0.86) * (1 - tar_), 92)
     print("[texture] sols Blender <- assets/blender", flush=True)
 
 
