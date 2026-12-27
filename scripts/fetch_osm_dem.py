@@ -16,6 +16,17 @@ OVERPASS = [
 GARE_LL = (-18.8978, 47.4963)
 ANOSIZATO_LL = (-18.9400, 47.4956)  # rond-point d'Anosizato : la RN4 de la gare y arrive, puis la RN1 continue
 VIA_RN4 = ("RN1", "RN2", "RN7")      # gare routiere Parkazy (4F2W+VG7) : km 0 des RN1, RN2 et RN4
+# trajet voulu par l'utilisateur apres la gare (points de passage, lat, lon), dans l'ordre. Le dernier est SUR la route nationale,
+# la ou la carte continue ensuite avec les voies etiquetees de cette route.
+ROUTE_VIA = {
+    "RN7": [ANOSIZATO_LL,              # rond-point d'Anosizato (tronc commun avec la RN1)
+            (-18.9481, 47.5164),       # Ankadimbahoaka, apres Fasan'ny Karana
+            (-18.9589, 47.5195),       # Tanjombato
+            (-18.9808, 47.5189),       # Andoharanofotsy
+            (-18.9937, 47.5173),
+            (-18.9989, 47.5218),       # sortie sur le by-pass, Iavoloha
+            (-19.0084, 47.5200)],      # RN7 vers Ambatofotsy, Antsirabe
+}
 DEFAULT_START = {
     "RN1": GARE_LL,      # Anosizato, Antananarivo -> vers Tsiroanomandidy
     "RN2": GARE_LL,    # Anosizato Andrefana -> vers Moramanga (puis Toamasina)
@@ -319,8 +330,9 @@ def gare_prefix(a, fwd, pbf, osm_pbf_mod, target_xy):
     if a.road.upper().replace(" ", "") not in VIA_RN4:
         return None
     m = 0.035
-    lats = [GARE_LL[0], ANOSIZATO_LL[0]]
-    lons = [GARE_LL[1], ANOSIZATO_LL[1]]
+    via_ = ROUTE_VIA.get(a.road.upper().replace(" ", ""), [])
+    lats = [GARE_LL[0], ANOSIZATO_LL[0]] + [p[0] for p in via_]
+    lons = [GARE_LL[1], ANOSIZATO_LL[1]] + [p[1] for p in via_]
     wl = osm_pbf_mod.net_ways(pbf, (min(lats) - m, min(lons) - m, max(lats) + m, max(lons) + m))
     if not wl:
         print("reseau routier introuvable autour de la gare : pas de tronc commun", flush=True)
@@ -409,6 +421,11 @@ def gare_prefix(a, fwd, pbf, osm_pbf_mod, target_xy):
             stops.append(snap((vx, vy), 500)[0])
         except Exception:  # noqa
             pass
+    for k_, (la, lo) in enumerate(via_):                                       # trajet impose (RN7 par Tanjombato)
+        vx, vy = fwd.transform(lo, la)
+        n_, d_ = snap((vx, vy), 700)
+        print(f"  point de passage {k_ + 1} ({la}, {lo}) : route a {d_:.0f} m", flush=True)
+        stops.append(n_)
     nj, dj = snap(target_xy, 800)
     stops.append(nj)
     path = [stops[0]]
@@ -459,6 +476,9 @@ def from_pbf(a, fwd):
     pre = None
     jx, jy = fwd.transform(ANOSIZATO_LL[1], ANOSIZATO_LL[0])
     if os.environ.get("GARE", "oui") != "non" and a.start_lat is None and a.road.upper().replace(" ", "") in VIA_RN4:
+        via_ = ROUTE_VIA.get(a.road.upper().replace(" ", ""))
+        if via_:                                                   # la route nationale reprend au dernier point impose
+            jx, jy = fwd.transform(via_[-1][1], via_[-1][0])
         main = main_path(G, pos, (jx, jy))
         pre = gare_prefix(a, fwd, pbf, osm_pbf, main[0])
     if pre is not None:

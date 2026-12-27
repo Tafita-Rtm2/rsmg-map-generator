@@ -123,7 +123,7 @@ jobs:
             work/osm_extra.json
             work/dem.npz
             work/cache_meta.json
-          key: osm-v3-${{ inputs.road }}-${{ inputs.km_from }}-${{ inputs.km_to }}-${{ inputs.corridor }}-${{ inputs.far }}-${{ inputs.start_lat }}-${{ inputs.start_lon }}-${{ inputs.gare }}
+          key: osm-v4-${{ inputs.road }}-${{ inputs.km_from }}-${{ inputs.km_to }}-${{ inputs.corridor }}-${{ inputs.far }}-${{ inputs.start_lat }}-${{ inputs.start_lon }}-${{ inputs.gare }}
 
       - name: Cache - restaurer l'extrait OSM Madagascar (gros fichier)
         id: pbf_restore
@@ -150,7 +150,7 @@ jobs:
             work/osm_extra.json
             work/dem.npz
             work/cache_meta.json
-          key: osm-v3-${{ inputs.road }}-${{ inputs.km_from }}-${{ inputs.km_to }}-${{ inputs.corridor }}-${{ inputs.far }}-${{ inputs.start_lat }}-${{ inputs.start_lon }}-${{ inputs.gare }}
+          key: osm-v4-${{ inputs.road }}-${{ inputs.km_from }}-${{ inputs.km_to }}-${{ inputs.corridor }}-${{ inputs.far }}-${{ inputs.start_lat }}-${{ inputs.start_lon }}-${{ inputs.gare }}
 
       - name: Cache - sauvegarder l'extrait OSM Madagascar
         if: steps.pbf_restore.outputs.cache-matched-key == '' && hashFiles('work/madagascar.osm.pbf') != ''
