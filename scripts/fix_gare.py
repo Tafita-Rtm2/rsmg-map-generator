@@ -202,6 +202,42 @@ def rebuild_ramps(files, floor):
                         Ms.append(np.full(len(F2), m)); off += len(used)
                     V, UV, F, fm = np.vstack(Vs), np.vstack(UVs), np.vstack(Fs), np.concatenate(Ms)
             objs[k] = [name, V, UV, F, fm, names]
+        # BARRIERE INVISIBLE : le mur de l'ancien coin restait sous le sommet de la rampe ; l'avant du vehicule le
+        # heurtait en montant. Tout mur cache sous la surface d'une rampe garde son image mais perd sa collision.
+        u_, v_ = np.meshgrid(np.linspace(0, 1, 24), np.linspace(0, 1, 24))
+        u_, v_ = u_[u_ + v_ <= 1][:, None], v_[u_ + v_ <= 1][:, None]
+        hidden = []
+        for k, o in enumerate(objs):
+            name, V, UV, F, fm, names = o
+            if not name.startswith(("_gencol", "solid")) or "rampe" in name or not len(F):
+                continue
+            T = V[F]
+            n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+            steep = np.abs(n[:, 2]) < 0.5 * (np.linalg.norm(n, axis=1) + 1e-12)
+            drop = np.zeros(len(F), bool)
+            for R, quad, p0, dirv, length, fl, zh in frames:
+                side = np.array([-dirv[1], dirv[0]])
+                half_w = np.abs((R[:, :2] - p0) @ side).max() - 0.15
+                near = steep & (np.linalg.norm(T[:, :, :2] - (p0 + dirv * length / 2), axis=2).min(1) < length + 40)
+                for i in np.where(near)[0]:
+                    Q = T[i, 0] + u_ * (T[i, 1] - T[i, 0]) + v_ * (T[i, 2] - T[i, 0])
+                    along = (Q[:, :2] - p0) @ dirv
+                    inz = (along > 0.3) & (along < length + 0.8) & (np.abs((Q[:, :2] - p0) @ side) < half_w)
+                    if not inz.any():
+                        continue
+                    surf = fl + (zh - fl) * np.clip(along[inz] / length, 0, 1)
+                    if (Q[inz, 2] - surf).max() < 0.35 and Q[inz, 2].max() > fl + 0.3:   # cache sous la rampe
+                        drop[i] = True
+            if drop.any():
+                hidden.append((V, None if UV is None else UV, F[drop], fm[drop], names))
+                objs[k] = [name, V, UV, F[~drop], fm[~drop], names]
+                changed = True
+        for i, (V, UV, F, fm, names) in enumerate(hidden):
+            used, inv = np.unique(F.ravel(), return_inverse=True)
+            objs.append([f"_nocol_mur_rampe_{os.path.basename(f)[-9:-4]}_{i}", V[used],
+                         None if UV is None else UV[used], inv.reshape(-1, 3), fm, names])
+        if hidden:
+            print(f"murs sous les rampes sans collision : {sum(len(h[2]) for h in hidden)} faces", flush=True)
         if f.endswith("_90.3ds"):
             for i, (V, UV, F) in enumerate(news):
                 objs.append([f"_gencol_ground_rampe_{i}", V, UV, F, np.zeros(len(F), int), ["route_unie"]])
