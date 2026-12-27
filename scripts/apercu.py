@@ -5,6 +5,7 @@ from PIL import Image, ImageDraw, ImageFont
 ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 DEST = {"RN1": "Tsiroanomandidy", "RN2": "Toamasina", "RN4": "Mahajanga", "RN6": "Antsiranana", "RN7": "Toliara"}
 DEPART = {"RN6": "Ambondromamy"}
+LONGUEUR = {"RN1": 250}
 VIA = {"RN1": "Imerintsiatosika · Arivonimamo · Miarinarivo · Analavory",
        "RN2": "Manjakandriana · Moramanga · Brickaville",
        "RN4": "Ankazobe · Maevatanana · Ambondromamy",
@@ -59,9 +60,8 @@ def make(path, road, km0, km1, stops):
     center(560, f"{DEPART.get(road, 'Antananarivo')} → {DEST[road]}" if road in DEST else big, 54, "white")
     if road in VIA:
         center(630, "via " + VIA[road], 26, (255, 214, 140), False)
-    names = [n for n in stops if n]
-    here = f"{names[0]} → {names[-1]}   ·   " if len(names) > 1 else ""
-    center(668, f"{here}km {km0:g} à {km1:g}", 23, (200, 214, 230), False)
+    total = LONGUEUR.get(road)                                # longueur de la route entiere, pas du troncon genere
+    center(668, f"{total} km" if total else f"km {km0:g} à {km1:g}", 30, (200, 214, 230))
     d.line([(214, 708), (554, 708)], fill=(200, 30, 40), width=3)
     center(718, f"Bienvenue sur la {road} — Bonne route !", 28, "white")
     im.save(path, optimize=True)
