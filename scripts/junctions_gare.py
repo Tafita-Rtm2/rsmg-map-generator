@@ -123,10 +123,7 @@ def roundabout(c, r_out, r_in, arms, height, paint_only=False, avoid=None):
     walk = smooth.buffer(2.0, 16).difference(smooth).intersection(centre.buffer(r_out + REACH - 2.0, 48)).difference(roads)
     if avoid is not None:                                   # jamais de trottoir ni de bordure en travers d'une chaussee
         walk = walk.difference(avoid)
-    meshes += _surface("trottoir", walk, height, 0.12, 3.0)
-    edge = smooth.exterior if smooth.geom_type == "Polygon" else max(smooth.geoms, key=lambda g: g.area).exterior
-    meshes += _kerb(edge.intersection(centre.buffer(r_out + REACH - 2.0, 48)).difference(roads.buffer(0.05) if avoid is None else shapely.union_all([roads, avoid]).buffer(0.05)),
-                    height, 0.0, 0.16)
+    meshes += _surface("shoulder", walk, height, -0.01, 3.0)
     if paint_only:                                          # la surface, les bords et l'anneau viennent de network.py
         meshes = []
     paint = []
@@ -134,12 +131,7 @@ def roundabout(c, r_out, r_in, arms, height, paint_only=False, avoid=None):
         n = np.array([-u[1], u[0]])                        # gauche en regardant vers l'exterieur = voie ENTRANTE (conduite a droite)
         at = lambda s, o: tuple(p0 + u * s + n * o)
         half = wd / 2
-        isl = 0.0
-        if wd >= 6.0:
-            isl = min(0.8, wd * 0.1)                     # ilots separateurs fins : ils ne mangent pas l'entree
-            tear = Polygon([at(1.6, -isl * 0.7), at(2.4, -isl), at(7.0, -0.12), at(7.0, 0.12), at(2.4, isl), at(1.6, isl * 0.7)])
-            meshes += _surface("beton", tear, height, 0.16, 2.0)
-            meshes += _kerb(tear.exterior, height, 0.0, 0.16)
+        isl = 0.0                                        # pas d'ilot en beton dans les entrees
         for o in np.arange(isl + 0.3, half - 0.3, 1.0):     # « cedez le passage » : pointilles au bord de l'anneau
             paint.append(Polygon([at(0.5, o), at(0.5, min(o + 0.6, half)), at(0.85, min(o + 0.6, half)), at(0.85, o)]))
         m = (isl + half) / 2

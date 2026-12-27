@@ -89,7 +89,7 @@ def _cut(d, cells, tree, zmax=None):
     return int(drop.sum())
 
 
-def clean(data, origin, main_xy, half, pads=(), keep=None, water=()):
+def clean(data, origin, main_xy, half, pads=(), keep=None, water=(), no_walk=None):
     """data : maillages du troncon (repere local). pads : [(contour monde, z)] des stations. keep : surface locale a preserver."""
     for k in [k for k, d in data.items() if not k.startswith("gare:") and (d.get("alias") or k.split("#")[0]) == "ligne"]:
         del data[k]
@@ -113,6 +113,13 @@ def clean(data, origin, main_xy, half, pads=(), keep=None, water=()):
             T = T[a > 0.02]
             road += list(shapely.polygons(np.concatenate([T, T[:, :1]], 1)))
     carriage = shapely.union_all(road, grid_size=0.01).buffer(-0.04)
+    if no_walk is not None:                                     # rond-point de la gare : aucun trottoir autour
+        c_ = shapely.points(no_walk[0] - ox, no_walk[1] - oy).buffer(no_walk[2])
+        cs = _cells(c_)
+        t_ = shapely.STRtree(cs)
+        for k, d in data.items():
+            if d.get("f") and not k.startswith("gare:") and (d.get("alias") or k.split("#")[0]) in ("trottoir", "bordure"):
+                _cut(d, cs, t_)
     if keep is not None:
         carriage = carriage.difference(keep)
     cells = _cells(carriage)

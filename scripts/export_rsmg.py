@@ -257,7 +257,9 @@ def main():
                     rings_ += [np.array(q_.exterior.coords).tolist() for q_ in _sh.get_parts(g_)
                                if q_.geom_type == "Polygon" and q_.area > 0.5]
             water_cut_ = rings_
-        ncut_ = _dc.clean(data, (tx, ty), R[:, :2], 4.2, pads_, keep_, water_cut_)
+        g_ = json.load(open(f"{W}/road.json")).get("gare_rb") if os.path.exists(f"{W}/road.json") else None
+        ncut_ = _dc.clean(data, (tx, ty), R[:, :2], 4.2, pads_, keep_, water_cut_,
+                          (float(g_[0]), float(g_[1]), float(g_[2]) + 32.0) if g_ and len(g_) > 2 else None)
         print(f"troncon {ti}: {ncut_} triangles retires de la chaussee et des stations", flush=True)
         objects, vcount = [], 0          # objets en cours
         cur_parts, cur_v, cur_f = [], 0, 0

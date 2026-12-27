@@ -560,7 +560,7 @@ class Gare:
             return mesh(mat, "SOLID", V, UV, F)
 
         tot = surface("road_main", "GND", self.rbpoly, 0.01, 8.4, 28.0)
-        tot += surface("trottoir", "GND", self.shoulder, 0.02, 3.0, 3.0)
+        tot += surface("shoulder", "GND", self.shoulder, -0.01, 3.0, 3.0)
         tot += surface("grass", "GND", self.fill, -0.02, 4.0, 4.0)
         bound = self.mask_poly.boundary
         bottom = self.z0 - 9.4 if self.tmin is None else min(self.z0 - 9.4, self.tmin - 2.0)
