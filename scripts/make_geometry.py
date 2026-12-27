@@ -17,6 +17,7 @@ from PIL import Image
 import extras as ex3d
 import ponts
 import houses as hs
+import decor
 import commerce as cm
 import props as pr
 import junctions as jc
@@ -906,6 +907,69 @@ def main():
         for q_ in cor:
             A("brique").add(*ex3d.box(q_[0], q_[1], z0_, 0.0, 0.2, 0.2, 2.2, 1.2))
 
+    # --- maisons modernes malgaches (modeles Blender) dans les villes
+    TOWN_R = {"city": 650, "town": 450, "suburb": 320, "village": 220}
+    towns = [(np.array(nd["pt"], float), TOWN_R[nd["tags"]["place"]], nd["tags"]["place"]) for nd in osm["nodes"]
+             if nd["tags"].get("place") in TOWN_R]
+    n_mod = 0
+
+    def town_of(c):
+        return next((t_ for t_ in towns if np.hypot(*(c - t_[0])) < t_[1]), None)
+
+    def put_modern(name_, c, ang_, sa_=1.0, sb_=1.0):
+        """Pose une maison moderne : c = centre de l'emprise, ang_ = axe de la facade. Renvoie l'emprise."""
+        nonlocal n_mod
+        a0, a1, b0, b1 = decor.bounds(name_)
+        ax_ = np.array([math.cos(ang_), math.sin(ang_)])
+        bx_ = np.array([-ax_[1], ax_[0]])
+        o_ = c - ax_ * (a0 + a1) / 2 * sa_ - bx_ * (b0 + b1) / 2 * sb_
+        cor_ = np.array([o_ + ax_ * a_ * sa_ + bx_ * b_ * sb_ for a_, b_ in ((a0, b0), (a1, b0), (a1, b1), (a0, b1))])
+        hz_ = terrain_h(cor_[:, 0], cor_[:, 1])
+        z_ = min(float(hz_.min() + hz_.max()) / 2, float(hz_.min()) + 1.2) + 0.05
+        for dm_, lst_ in decor.place(name_, o_[0], o_[1], z_, ang_, sa_, sb_).items():
+            KIND[dm_] = decor.kind(dm_)
+            A(dm_).add(*ex3d.merge(lst_))
+        n_mod += 1
+        return Polygon(cor_)
+
+    def try_modern(p, tags, uid, to_road, dist):
+        """Remplace une partie des maisons ordinaires des villes : meme emprise, facade cote route."""
+        if not decor.available() or dist > 120 or not 55 <= p.area <= 210:
+            return False
+        if tags.get("amenity") or tags.get("building") not in (None, "yes", "house", "residential", "apartments", "commercial", "retail", "detached"):
+            return False
+        t_ = town_of(np.array([p.centroid.x, p.centroid.y]))
+        if t_ is None:
+            return False
+        r_ = np.random.default_rng(abs(int(uid)) % (2 ** 63) + 99)
+        if r_.random() > 0.35:
+            return False
+        rect_ = p.minimum_rotated_rectangle
+        if rect_.geom_type != "Polygon" or p.area < 0.8 * rect_.area:
+            return False
+        q_ = np.array(rect_.exterior.coords)[:4]
+        e1, e2 = q_[1] - q_[0], q_[2] - q_[1]
+        l1, l2 = float(np.hypot(*e1)), float(np.hypot(*e2))
+        u1, u2 = e1 / max(l1, 1e-6), e2 / max(l2, 1e-6)
+        if abs(float(u1 @ to_road)) > abs(float(u2 @ to_road)):       # bx = profondeur, vers la route
+            bx_, depth, width = u1, l1, l2
+        else:
+            bx_, depth, width = u2, l2, l1
+        if bx_ @ to_road < 0:
+            bx_ = -bx_
+        names = decor.TOWN_HOUSES if t_[2] != "village" else decor.HOUSES
+        fits = []
+        for nm_ in names:
+            a0, a1, b0, b1 = decor.bounds(nm_)
+            sa_, sb_ = width / (a1 - a0), depth / (b1 - b0)
+            if 0.75 <= sa_ <= 1.3 and 0.75 <= sb_ <= 1.3:
+                fits.append((nm_, sa_, sb_))
+        if not fits:
+            return False
+        nm_, sa_, sb_ = fits[int(r_.integers(len(fits)))]
+        put_modern(nm_, q_.mean(0), math.atan2(bx_[1], bx_[0]) - math.pi / 2, sa_, sb_)
+        return True
+
     house_centers = []
     occupied = []
     n_osm = n_trim = n_moved = n_bad = 0
@@ -950,7 +1014,7 @@ def main():
                 return False
             return not any(k_ != me for k_ in all_tree.query(zone, predicate="intersects"))
 
-        porch = maker.build(p, t, uid, detail, to_road, clear)
+        porch = None if try_modern(p, t, uid, to_road, dist) else maker.build(p, t, uid, detail, to_road, clear)
         if porch is not None:
             porches.append(porch)
             occupied.append(porch.buffer(1.0))
@@ -1066,6 +1130,77 @@ def main():
     with open(f"{W}/pads.json", "w") as f_:
         json.dump(pads, f_)
     print(f"stations-service : {len(placed_f)} (OSM {n_osm_f}, ajoutees {len(placed_f) - n_osm_f}), abribus : {n_bus}", flush=True)
+
+    # --- halle de marche couverte : une par ville, pres de la route (posee AVANT les maisons pour avoir son terrain)
+    halles = []
+    if decor.available():
+        for ctr_, rad_, pl_ in towns:
+            if pl_ == "village":
+                continue
+            ic_ = int(tree.query(ctr_)[1])
+            if np.hypot(*(P[ic_] - ctr_)) > rad_:
+                continue
+            occ_h = shapely.STRtree(occupied) if occupied else None
+            for dj_, sd_ in ((d_ * k_, s_) for k_ in range(0, 60, 2) for d_ in (1, -1) for s_ in (1.0, -1.0)):
+                i_ = ic_ + dj_
+                if i_ < 3 or i_ > n - 4:
+                    continue
+                q_ = P[i_] + N[i_] * sd_ * 15.0
+                ang_ = float(heading[i_]) + (math.pi if sd_ > 0 else 0.0)
+                zone_ = Point(q_[0], q_[1]).buffer(6.4)
+                if not shapely.contains(corridor, zone_) or road_zone.intersects(zone_) or inside(U_water, q_[0], q_[1]) \
+                        or (U_minor is not None and shapely.intersects(U_minor, zone_)) \
+                        or (occ_h is not None and len(occ_h.query(zone_, predicate="intersects"))):
+                    continue
+                zz_ = terrain_h(q_[0] + np.array([-5.0, 0.0, 5.0]), q_[1] + np.array([-4.0, 0.0, 4.0]))
+                if zz_.max() - zz_.min() > 0.9:
+                    continue
+                for dm_, lst_ in decor.place("halle", q_[0], q_[1], float(zz_.mean()), ang_).items():
+                    KIND[dm_] = decor.kind(dm_)
+                    A(dm_).add(*ex3d.merge(lst_))
+                occupied.append(zone_)
+                halles.append((float(q_[0]), float(q_[1])))
+                break
+    print(f"halles de marche : {len(halles)}", flush=True)
+
+    # --- maisons modernes ajoutees au bord de la route dans les villes (avant les maisons de village, pour leur garder de la place)
+    if a.villages == "oui" and decor.available():
+        mrng = np.random.default_rng(a.seed + 77)
+        QUOTA = {"city": 28, "town": 18, "suburb": 14, "village": 6}
+        for ctr_, rad_, pl_ in towns:
+            near_i = np.where(np.hypot(*(P - ctr_).T) < rad_)[0]
+            if not len(near_i):
+                continue
+            made = 0
+            occ_m = shapely.STRtree(occupied) if occupied else None
+            added = []
+            for i_ in mrng.permutation(near_i):
+                if made >= QUOTA[pl_]:
+                    break
+                for sd_ in mrng.permutation([-1.0, 1.0]):
+                    nm_ = str(mrng.choice(decor.TOWN_HOUSES if pl_ != "village" else decor.HOUSES))
+                    a0, a1, b0, b1 = decor.bounds(nm_)
+                    off_ = SHOULDER + 7.0 + (b1 - b0) / 2 + mrng.uniform(0.0, 5.0)
+                    c_ = P[i_] + N[i_] * sd_ * off_
+                    ang_ = float(heading[i_]) + (math.pi if sd_ > 0 else 0.0)
+                    ax_ = np.array([math.cos(ang_), math.sin(ang_)])
+                    bx_ = np.array([-ax_[1], ax_[0]])
+                    zone_ = Polygon([c_ + ax_ * u_ + bx_ * v_ for u_, v_ in ((-5.6, -5.0), (5.6, -5.0), (5.6, 5.0), (-5.6, 5.0))])
+                    if not shapely.contains(corridor, zone_) or road_zone.distance(zone_) < 4.0:
+                        continue
+                    if occ_m is not None and len(occ_m.query(zone_, predicate="intersects")):
+                        continue
+                    if any(zone_.intersects(q_) for q_ in added) or inside(U_water, c_[0], c_[1]) \
+                            or (U_minor is not None and shapely.intersects(U_minor, zone_)):
+                        continue
+                    hh_ = terrain_h(*np.array(zone_.exterior.coords)[:4].T)
+                    if hh_.max() - hh_.min() > 1.6:
+                        continue
+                    added.append(put_modern(nm_, c_, ang_).buffer(1.2))
+                    house_centers.append((c_[0], c_[1]))
+                    made += 1
+                    break
+            occupied += added
     occ_tree = shapely.STRtree(occupied) if occupied else None
     exist_xy = np.array(house_centers) if house_centers else np.zeros((0, 2))
 
@@ -1140,6 +1275,13 @@ def main():
             to_road, dist = toward_road(c)
             detail = 2 if dist <= NEAR_D else (1 if dist <= MID_D else 0)
             shape_ = Polygon(ring)
+            if try_modern(shape_, {}, int(rng.integers(1, 2 ** 60)), to_road, dist):
+                new_polys.append(poly)
+                new_grid.setdefault(gk_, []).append(poly)
+                house_centers.append((c[0], c[1]))
+                placed += 1
+                n_new += 1
+                continue
             if rng.random() < (0.25 if highland or zone_town else 0.18):   # plan en L
                 sg_ = 1 if rng.random() < 0.5 else -1
                 wing = Polygon([c + ax * sg_ * a_ + bx * b_ for a_, b_ in ((la * 0.05, lb - 0.1), (la, lb - 0.1), (la, lb + 2.2), (la * 0.05, lb + 2.2))])
@@ -1167,6 +1309,7 @@ def main():
             placed += 1
             n_new += 1
     print(f"maisons ajoutees (villages) : {n_new}", flush=True)
+    print(f"maisons modernes (villes) : {n_mod}", flush=True)
     U_build = union(occupied + new_polys)
 
     # ------------------------------------------------------------------ equipements de route
@@ -1328,17 +1471,19 @@ def main():
         nonlocal n_sig
         if i_ < 3 or i_ > n - 4:
             return
-        q_ = P[i_] + N[i_] * side_ * 6.8
+        q_ = P[i_] + N[i_] * side_ * 7.2
         if not shapely.contains_xy(corridor, q_[0], q_[1]):
             return
         z_ = float(terrain_h(q_[0], q_[1]))
         mat_, uv_ = sign_at.add(lambda w_, h_: atl.draw_panneau(w_, h_, text_, style_, sub_))
         KIND[mat_] = "SOLID"
-        for off_ in (-0.9, 0.9):
-            pp_ = q_ + (N[i_] * 0.0) + np.array([math.cos(heading[i_]), math.sin(heading[i_])]) * off_
-            A("pole").add(*ex3d.cylinder(pp_[0], pp_[1], z_, 2.6, 0.05, 0.05, 6))
-        A(mat_).add(*ex3d.skin_box(q_[0], q_[1], z_ + 1.75, float(heading[i_]) + math.pi / 2, 0.95, 0.02, 0.7, big=uv_,
-                                   plain=(uv_[0] + 0.01, uv_[1] + 0.01)))
+        # face tournee vers le conducteur qui arrive (side -1 : sens du km croissant)
+        ang_ = float(heading[i_]) + (math.pi / 2 if side_ < 0 else -math.pi / 2)
+        name_, w_, h_, z0_ = ("plaque_dest", 2.8, 1.05, 1.6) if style_ == "dest" else ("plaque_ville", 2.4, 0.9, 1.45)
+        for dm_, lst_ in decor.place(name_, q_[0], q_[1], z_, ang_).items():
+            KIND[dm_] = decor.kind(dm_)
+            A(dm_).add(*ex3d.merge(lst_))
+        A(mat_).add(*decor.face(q_[0], q_[1], z_ + z0_, ang_, w_, h_, uv_))
         n_sig += 1
     PL_R = {"city": 220, "town": 180, "suburb": 150, "village": 140, "hamlet": 100}
     named = []
@@ -1362,22 +1507,23 @@ def main():
     AD_PATH = os.path.join(ASSETS_D, "pub_dynamic.jpg")
     n_pub = 0
 
-    def put_board(i_, side_, mat_, uv_):
+    def put_board(i_, side_, mat_, uv_, face_):
+        """Grand panneau (4,6 x 2,3 m). face_ = -1 : lu par le sens du km croissant, +1 : par l'autre sens."""
         nonlocal n_pub
         if i_ < 3 or i_ > n - 4:
             return
-        q_ = P[i_] + N[i_] * side_ * 9.0
+        q_ = P[i_] + N[i_] * side_ * 10.0
         if not shapely.contains_xy(corridor, q_[0], q_[1]):
             return
-        if U_build is not None and shapely.intersects(U_build, Point(q_[0], q_[1]).buffer(2.5)):
+        if U_build is not None and shapely.intersects(U_build, Point(q_[0], q_[1]).buffer(3.0)):
             return
         z_ = float(terrain_h(q_[0], q_[1]))
         KIND[mat_] = "SOLID"
-        for off_ in (-1.2, 1.2):
-            pp_ = q_ + np.array([math.cos(heading[i_]), math.sin(heading[i_])]) * off_
-            A("pole").add(*ex3d.cylinder(pp_[0], pp_[1], z_, 3.5, 0.07, 0.07, 6))
-        A(mat_).add(*ex3d.skin_box(q_[0], q_[1], z_ + 1.95, float(heading[i_]) + math.pi / 2, 1.5, 0.03, 1.5, big=uv_,
-                                   plain=(uv_[0] + 0.01, uv_[1] + 0.01)))
+        ang_ = float(heading[i_]) + (math.pi / 2 if face_ < 0 else -math.pi / 2)
+        for dm_, lst_ in decor.place("plaque_boa", q_[0], q_[1], z_, ang_).items():
+            KIND[dm_] = decor.kind(dm_)
+            A(dm_).add(*ex3d.merge(lst_))
+        A(mat_).add(*decor.face(q_[0], q_[1], z_ + 1.5, ang_, 4.6, 2.3, uv_))
         n_pub += 1
     ad_cell = pub_at.add(lambda w_, h_: Image.open(AD_PATH).convert("RGB").resize((w_, h_))) if os.path.exists(AD_PATH) else None
     for nm_, i_, rr_ in named:
@@ -1388,11 +1534,11 @@ def main():
             cell_ = pub_at.add(lambda w_, h_, tt=nm_.upper(): atl.draw_boa(w_, h_, tt, BOA_PATH))
         else:
             cell_ = pub_at.add(lambda w_, h_, tt=nm_.upper(): atl.draw_bienvenue(w_, h_, tt))
-        put_board(i_ - k_ - int(30 / STEP), -1, *cell_)
-        put_board(i_ + k_ + int(30 / STEP), 1, *cell_)
+        put_board(i_ - k_ - int(30 / STEP), -1, *cell_, -1)
+        put_board(i_ + k_ + int(30 / STEP), 1, *cell_, 1)
         if ad_cell is not None and rr_ >= 180:
-            put_board(i_ - k_ - int(80 / STEP), 1, *ad_cell)
-            put_board(i_ + k_ + int(80 / STEP), -1, *ad_cell)
+            put_board(i_ - k_ - int(80 / STEP), 1, *ad_cell, -1)
+            put_board(i_ + k_ + int(80 / STEP), -1, *ad_cell, 1)
     print(f"bornes : {n_bor}, panneaux : {n_sig}, plaques d'entree / pub : {n_pub}", flush=True)
 
     # --- marches de bord de route, cash points, sacs de charbon (villages) + marches OSM
@@ -1418,7 +1564,7 @@ def main():
             prop_sites.append((tag, float(x_), float(y_), float(r_), len(extra_fp)))
         for m_, plist_ in parts_.items():
             if m_ not in KIND:
-                KIND[m_] = "DECOR" if m_ == "bache" else "SOLID"
+                KIND[m_] = "DECOR" if m_ == "bache" else (decor.kind(m_) if m_.startswith("deco_") else "SOLID")
             A(m_).add(*ex3d.merge(plist_))
         extra_fp.append((x_, y_, r_))
 
@@ -1469,6 +1615,9 @@ def main():
                         put(cm.epicerie(q_[0], q_[1], z_c_, ang_c_, rng, emat_, euv_, kind=kind_), q_[0], q_[1], 4.6, tag="shop")
                     n_stall += 1
             i_ += int(rng.integers(30, 70))             # un groupe tous les 150-350 m
+    for x_, y_ in halles:                              # halles deja posees (terrain reserve avant les maisons)
+        extra_fp.append((x_, y_, 6.2))
+        prop_sites.append(("mkt", x_, y_, 6.2, len(extra_fp) - 1))
     # marches / cash points / commerces references par OpenStreetMap
     for nd in osm["nodes"]:
         t_ = nd["tags"]

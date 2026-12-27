@@ -46,3 +46,12 @@ Le format est decrit dans `manifest.json` (dans l'archive). Donnees (c) OpenStre
 - Modeles : `scripts/model_ponts_blender.py` -> `assets/ponts/` (deja inclus, Blender n'est pas necessaire pour generer la carte). Pose : `scripts/ponts.py`.
 - Rizieres : parcelles irregulieres (riz haut, riz jeune, en eau) avec diguettes ; etangs a contour lisse et berges.
 - Apercu : scripts/apercu.py (image assets/preview_bg.jpg, ou votre photo assets/preview/RN7.jpg) avec la destination.
+
+## Decor modele avec Blender : plaques, marches, maisons modernes
+- `scripts/model_decor_blender.py` cree les modeles et leurs textures (`assets/decor/`, deja inclus : Blender n'est pas necessaire pour generer la carte).
+  Relancer : `blender -b --factory-startup -P scripts/model_decor_blender.py` (ou `python scripts/model_decor_blender.py` avec le module pip `bpy`).
+- **Plaques** : poteaux derriere la face, cadre en relief, massifs en beton ; plaque Bank of Africa agrandie (4,6 x 2,3 m) avec projecteurs ;
+  police routiere Overpass (`assets/fonts/`, licence OFL). Pose et dessin : `scripts/make_geometry.py`, `scripts/atlas.py`.
+- **Marches** : etals de legumes, de fruits sous parasol, epicerie sous tole, vendeuse au sol avec soubika, et une halle couverte par ville.
+- **Maisons modernes malgaches** (villes) : villa a arcades, villa a toit-terrasse, maison a pignon, immeuble a boutiques. Elles remplacent une
+  partie des maisons ordinaires (meme emprise) et s'ajoutent au bord de la route quand `villages` = oui.

@@ -409,6 +409,8 @@ def main():
         except Exception as e:  # noqa
             print("[photo] ignore :", e, flush=True)
         blender_textures()
+        import decor
+        decor.textures(OUT)
         print("textures pretes :", len(os.listdir(OUT)), "fichiers", flush=True)
         return
     ground("grass", (86, 98, 52), (128, 120, 70))
@@ -459,6 +461,8 @@ def main():
     tex_sacks.build(OUT)
     import tex_commerce
     tex_commerce.build(OUT)
+    import decor
+    decor.textures(OUT)
     print("textures pretes :", len(os.listdir(OUT)), "fichiers", flush=True)
 
 

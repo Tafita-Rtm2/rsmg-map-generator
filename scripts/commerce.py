@@ -14,6 +14,7 @@ Materiaux utilises (textures dans scripts/tex_commerce.py et scripts/tex_houses.
 import math
 import numpy as np
 import extras as ex3d
+import decor
 
 # type de collision par materiau (make_geometry : KIND.setdefault)
 KIND_HINT = {
@@ -368,7 +369,12 @@ def stall_pro(x, y, z, ang, rng, kind=None):
     `charbon`. Face avant = +b."""
     fr = Frame(x, y, z, ang)
     P = Parts()
-    kind = kind or str(rng.choice(["legumes", "legumes", "fruits", "riz", "tissus", "boissons"]))
+    kind = kind or str(rng.choice(["legumes", "legumes", "fruits", "fruits", "riz", "parasol", "parasol", "tissus", "boissons"]))
+    if kind in ("legumes", "fruits", "riz", "parasol") and decor.available():     # etals modelises avec Blender
+        for mat, lst in decor.place("etal_" + kind, x, y, z, ang).items():
+            for mesh in lst:
+                P.add(mat, mesh)
+        return P
     for a in (-1.3, 1.3):
         P.add("bois", ex3d.box(*fr.at(a, 1.0), z, ang, 0.04, 0.04, 2.35, 1.0))
         P.add("bois", ex3d.box(*fr.at(a, -1.0), z, ang, 0.04, 0.04, 1.95, 1.0))

@@ -79,28 +79,71 @@ def draw_borne(w, h, code, town, km, seed=0):
     return im
 
 
+FONT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fonts")
+
+
+def road_font(size, black=False):
+    """Police routiere Overpass (fournie, licence OFL)."""
+    try:
+        return ImageFont.truetype(os.path.join(FONT_DIR, "Overpass-Black.ttf" if black else "Overpass-ExtraBold.ttf"), size)
+    except Exception:  # noqa
+        return font(size)
+
+
+def _fit_road(d, text, width, max_size, black=False):
+    for s in range(max_size, 9, -2):
+        f = road_font(s, black)
+        if d.textlength(text, font=f) <= width:
+            return f
+    return road_font(10, black)
+
+
+def _weather(im, seed, amount=1.0):
+    """Patine legere d'une plaque exterieure : lumiere du ciel en haut, poussiere rouge en bas, grain."""
+    w, h = im.size
+    r = np.random.default_rng(seed)
+    a = np.array(im, float)
+    y = np.linspace(0, 1, h)[:, None, None]
+    a *= 1.04 - 0.09 * y * amount
+    dust = np.clip((y - 0.72) / 0.28, 0, 1) * 0.22 * amount
+    low = np.array(Image.fromarray((r.random((h // 8 + 1, w // 8 + 1)) * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC), float) / 255
+    dust = dust * (0.4 + low[..., None])
+    a = a * (1 - dust) + np.array([150, 96, 68], float) * dust
+    a += r.normal(0, 2.2 * amount, (h, w, 1))
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
 def draw_panneau(w, h, text, style="ville", sub=""):
+    """Plaque dessinee en 3x puis reduite (bords nets) : ville (blanche, lisere rouge), direction (bleue), commerce (jaune)."""
+    W, H = w * 3, h * 3
     if style == "shop":
-        im = Image.new("RGB", (w, h), (250, 214, 60))
-        d = ImageDraw.Draw(im)
-        d.rectangle([0, 0, w - 1, h - 1], outline=(190, 30, 36), width=max(6, h // 12))
-        fg = (190, 30, 36)
+        bg, edge, fg = (250, 208, 46), (188, 28, 34), (170, 20, 28)
     elif style == "ville":
-        im = Image.new("RGB", (w, h), (246, 246, 242))
-        d = ImageDraw.Draw(im)
-        d.rectangle([0, 0, w - 1, h - 1], outline=(200, 30, 36), width=max(8, h // 14))
-        fg = (10, 10, 10)
+        bg, edge, fg = (248, 248, 244), (196, 24, 34), (14, 14, 16)
     else:
-        im = Image.new("RGB", (w, h), (0, 84, 160))
-        d = ImageDraw.Draw(im)
-        d.rectangle([6, 6, w - 7, h - 7], outline=(255, 255, 255), width=max(4, h // 28))
-        fg = (255, 255, 255)
-    f = fit(d, text, w * 0.86, int(h * 0.46))
-    d.text((w / 2, h * (0.42 if sub else 0.5)), text, font=f, fill=fg, anchor="mm")
-    if sub:
-        f2 = fit(d, sub, w * 0.8, int(h * 0.2))
-        d.text((w / 2, h * 0.76), sub, font=f2, fill=fg, anchor="mm")
-    return im
+        bg, edge, fg = (6, 78, 158), (250, 250, 250), (255, 255, 255)
+    im = Image.new("RGB", (W, H), bg)
+    d = ImageDraw.Draw(im)
+    m, lw = int(H * 0.04), int(H * (0.085 if style == "ville" else 0.04))
+    d.rounded_rectangle([m, m, W - 1 - m, H - 1 - m], radius=int(H * 0.11), outline=edge, width=lw)
+    if style == "dest":                                                          # fleche + nom sur une ligne
+        f = _fit_road(d, text, W * 0.72, int(H * 0.46))
+        d.text((W * 0.43, H * 0.53), text, font=f, fill=fg, anchor="mm")
+        x0, x1, y = W * 0.82, W * 0.93, H * 0.5
+        d.rectangle([x0, y - H * 0.045, x1 - H * 0.14, y + H * 0.045], fill=fg)
+        d.polygon([(x1, y), (x1 - H * 0.2, y - H * 0.16), (x1 - H * 0.2, y + H * 0.16)], fill=fg)
+    else:
+        f = _fit_road(d, text, W * 0.87, int(H * (0.5 if not sub else 0.42)), black=style == "shop")
+        d.text((W / 2, H * (0.4 if sub else 0.52)), text, font=f, fill=fg, anchor="mm")
+        if sub:
+            f2 = _fit_road(d, sub, W * 0.8, int(H * 0.22))
+            d.text((W / 2, H * 0.74), sub, font=f2, fill=fg, anchor="mm")
+    for bx in (W * 0.045, W * 0.955):                                            # boulons
+        for by in (H * 0.19, H * 0.81):
+            if style != "shop":
+                q = H * 0.022
+                d.ellipse([bx - q, by - q, bx + q, by + q], fill=(132, 136, 142), outline=(70, 72, 78), width=3)
+    return _weather(im.resize((w, h), Image.LANCZOS), sum(map(ord, text)), 0.5 if style == "shop" else 1.0)
 
 
 def draw_bienvenue(w, h, town):
@@ -130,6 +173,8 @@ def fontserif(size):
 
 def draw_boa(w, h, town, src):
     """Plaque Bank of Africa (fournie par l'utilisateur) : le bandeau vert est repeint avec BIENVENUE A / TONGASOA ETO / <ville>."""
+    out_w, out_h = w, h
+    w, h = w * 3, h * 3
     im = Image.open(src).convert("RGB").resize((w, h), Image.LANCZOS)
     green = im.getpixel((max(2, int(w * 0.02)), int(h * 0.55)))
     d = ImageDraw.Draw(im)
@@ -145,4 +190,4 @@ def draw_boa(w, h, town, src):
         if d.textlength(town, font=f2) <= w * 0.82:
             break
     d.text((w / 2, h * 0.64), town, font=f2, fill=(255, 255, 255), anchor="mm")
-    return im
+    return _weather(im.resize((out_w, out_h), Image.LANCZOS), sum(map(ord, town)), 0.6)
