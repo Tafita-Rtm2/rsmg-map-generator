@@ -1,0 +1,35 @@
+name: Decouper une carte en parties
+
+# Decoupe le zip d'une Release en fichiers de 8 Mo (dans la meme Release), pour le telechargement direct par le jeu.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag de la Release (ex. RN1-km0-250-r90)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  decouper:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Telecharger, decouper, deposer
+        run: |
+          set -euo pipefail
+          P=8388608
+          api="repos/$GITHUB_REPOSITORY/releases/tags/$TAG"
+          gh api "$api" --jq '.assets[] | select(.name|endswith(".zip")) | "\(.id) \(.name)"' > zips.txt
+          [ "$(wc -l < zips.txt)" = 1 ] || { echo "Il faut exactement un zip dans la Release"; cat zips.txt; exit 1; }
+          read -r ID NAME < zips.txt
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$NAME"
+          mkdir out
+          split -b $P -a 4 -d "$NAME" out/x
+          n=1
+          for f in out/x*; do mv "$f" "out/d$ID-$P-$n.part"; n=$((n+1)); done
+          echo "$((n-1)) parties"
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" out/*.part --clobber
