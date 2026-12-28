@@ -213,6 +213,20 @@ jobs:
           TAG="${{ inputs.road }}-km${{ inputs.km_from }}-${{ inputs.km_to }}-r${{ github.run_number }}"
           gh release create "$TAG" dist/* --title "$TAG" --notes "Carte RSMG generee automatiquement (OpenStreetMap + Copernicus DEM). Un seul zip : les fichiers de la carte (.map.txt + dossier) sont directement a la racine, a extraire dans RSMG/maps/."
 
+      - name: Decouper le zip (telechargement direct par le jeu)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.road }}-km${{ inputs.km_from }}-${{ inputs.km_to }}-r${{ github.run_number }}"
+          P=8388608
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.name|endswith(".zip")) | "\(.id) \(.name)"' > zips.txt
+          [ "$(wc -l < zips.txt)" = 1 ] || exit 0
+          read -r ID NAME < zips.txt
+          mkdir -p parts && split -b $P -a 4 -d "dist/$NAME" parts/x
+          n=1; for f in parts/x*; do mv "$f" "parts/d$ID-$P-$n.part"; n=$((n+1)); done
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" parts/*.part --clobber
+
       - name: Publish log
         if: always()
         run: |
